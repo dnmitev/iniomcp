@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-10
+
 ### Fixed
 
 - `get_customer` works with the flat single-customer answer the Inio API now returns (the customer's fields with `serviceLineId`, `serviceLineName` and `effectivePause`, without `externalCustomer` or a `serviceLine` object). It returned `UPSTREAM_ERROR` there before. The old answer is still read, for environments that have not moved yet; with the new one the output has no `serviceLine` object.
