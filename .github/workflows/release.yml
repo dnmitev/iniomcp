@@ -94,6 +94,8 @@ jobs:
           INIO_CLIENT_SECRET: ${{ secrets.INIO_CLIENT_SECRET }}
           INIO_AUTH_URL: ${{ vars.INIO_AUTH_URL }}
           INIO_URL: ${{ vars.INIO_URL }}
+      - if: failure()
+        run: echo "::warning::Live tests failed; the release went on without them. Check the test environment credentials."
 
   npm:
     needs: [verify]
