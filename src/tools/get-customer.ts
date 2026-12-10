@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { InioClient } from '../inio-client.ts';
 import { noopLogger, type Logger } from '../logger.ts';
 import { REDACTION_NOTE } from '../redact.ts';
-import { CustomerRef, customerPath } from './customer-ref.ts';
+import { CustomerRef, customerPath, readCustomer } from './customer-ref.ts';
 import { errorText, EXACTLY_ONE_REF, exactlyOneRef, fail, ok, present } from './result.ts';
 import { withToolLogging, type ToolLogOptions } from '../tool-logging.ts';
 
@@ -27,12 +27,6 @@ const Input = z
   .refine(exactlyOneRef, EXACTLY_ONE_REF);
 
 const AnyObject = z.record(z.string(), z.unknown());
-
-const Payload = z.object({
-  externalCustomer: AnyObject,
-  serviceLine: z.unknown(),
-  effectivePause: z.unknown(),
-});
 
 /** Copy of an object without workflowsSettings; non-objects (e.g. a null serviceLine) pass through. */
 function withoutWorkflowSettings(value: unknown): unknown {
@@ -62,16 +56,16 @@ export function registerGetCustomer(
       async ({ id, number, includeWorkflowSettings }) => {
         try {
           const path = customerPath({ id, number });
-          const parsed = Payload.safeParse(await client.get(path));
-          if (!parsed.success) {
+          const read = readCustomer(await client.get(path));
+          if (!read) {
             return fail('UPSTREAM_ERROR: Unexpected customer payload from the Inio API.');
           }
-          const { externalCustomer, serviceLine, effectivePause } = parsed.data;
+          const { customer, serviceLine, effectivePause } = read;
           // workflowsSettings (on customer and service line) is large and rarely relevant; opt-in only.
           const result = includeWorkflowSettings
-            ? { customer: externalCustomer, serviceLine, effectivePause }
+            ? { customer, serviceLine, effectivePause }
             : {
-                customer: withoutWorkflowSettings(externalCustomer),
+                customer: withoutWorkflowSettings(customer),
                 serviceLine: withoutWorkflowSettings(serviceLine),
                 effectivePause,
               };

@@ -650,6 +650,12 @@ describe('get_invoice customer-type redaction', () => {
     expect(customerCalls(inio)).toEqual([`/customers/${CUSTOMER_ID}`]);
   });
 
+  it('applies business rules for the flat customer answer (AS-6562)', async () => {
+    const flat = { id: CUSTOMER_ID, customerNo: 'C-1', customerType: 'B', effectivePause: null };
+    const { call } = await setupWith(route(() => Promise.resolve(flat)));
+    expect(JSON.parse(textOf(await call({ id: ID })))).toEqual(BUSINESS_OUT);
+  });
+
   it('applies business rules when addressed by number', async () => {
     const { call } = await setupWith(route(() => Promise.resolve(customerOf('B'))));
     expect(JSON.parse(textOf(await call({ number: 'INV-1' })))).toEqual(BUSINESS_OUT);
@@ -715,7 +721,7 @@ describe('get_invoice customer-type redaction', () => {
   });
 
   it.each([
-    ['a flat customer without externalCustomer', { id: CUSTOMER_ID, customerType: 'B' }],
+    ['a flat customer without customerNo', { id: CUSTOMER_ID, customerType: 'B' }],
     ['a null externalCustomer', { externalCustomer: null }],
     ['a string externalCustomer', { externalCustomer: 'B' }],
   ])('applies consumer rules and caches nothing for %s', async (_label, payload) => {
