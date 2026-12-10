@@ -6,6 +6,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { createTokenProvider } from '../../src/auth.ts';
 import { loadConfig } from '../../src/config.ts';
 import { createInioClient } from '../../src/inio-client.ts';
+import { readCustomer } from '../../src/tools/customer-ref.ts';
 import { CUSTOMER_KEYS, INVOICE_KEYS, unreviewedKeys } from '../response-keys.ts';
 
 // Never log payloads or env here: test output must not contain credentials or invoice data.
@@ -59,10 +60,8 @@ async function rawGet(path: string): Promise<unknown> {
 
 /** customerType of a customer ("B", "C", ...), or undefined; the value is not sensitive. */
 async function customerTypeOf(customerId: string): Promise<unknown> {
-  const { externalCustomer } = z
-    .object({ externalCustomer: z.record(z.string(), z.unknown()) })
-    .parse(await rawGet(`/customers/${encodeURIComponent(customerId)}`));
-  return externalCustomer.customerType;
+  return readCustomer(await rawGet(`/customers/${encodeURIComponent(customerId)}`))?.customer
+    .customerType;
 }
 
 /** Every [key, value] pair at any depth. */
@@ -332,9 +331,9 @@ describe.skipIf(process.env.INIO_LIVE !== '1')('live Inio test environment', () 
   it('returns no response keys that have not been reviewed for personal data', async () => {
     const rawInvoice = await rawGet(`/invoices/by-number/${encodeURIComponent(invoiceNo)}`);
     const customerId = z.object({ customerId: z.string() }).parse(rawInvoice).customerId;
-    const rawCustomer = z
-      .object({ externalCustomer: z.unknown() })
-      .parse(await rawGet(`/customers/${encodeURIComponent(customerId)}`)).externalCustomer;
+    const rawCustomer = readCustomer(
+      await rawGet(`/customers/${encodeURIComponent(customerId)}`),
+    )?.customer;
     // Key names only: a new key must be reviewed (consumer personal data?) in test/response-keys.ts.
     expect(`unreviewed invoice keys: ${unreviewedKeys(rawInvoice, INVOICE_KEYS).join(', ')}`).toBe(
       'unreviewed invoice keys: ',

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { InioClient } from '../inio-client.ts';
 import { noopLogger, type Logger } from '../logger.ts';
 import { REDACTION_NOTE, type CustomerKind } from '../redact.ts';
-import { customerPath } from './customer-ref.ts';
+import { customerPath, readCustomer } from './customer-ref.ts';
 import { BAD_INVOICE_PAYLOAD, InvoiceRef, invoicePath, lookUpInvoiceId } from './invoice-ref.ts';
 import { errorText, EXACTLY_ONE_REF, exactlyOneRef, fail, ok, present } from './result.ts';
 import { withToolLogging, type ToolLogOptions } from '../tool-logging.ts';
@@ -36,10 +36,6 @@ const Input = z
   })
   .refine(exactlyOneRef, EXACTLY_ONE_REF);
 
-const CustomerPayload = z.object({
-  externalCustomer: z.object({ customerType: z.unknown().optional() }),
-});
-
 const Invoice = z.record(z.string(), z.unknown());
 
 export function registerGetInvoice(
@@ -52,9 +48,9 @@ export function registerGetInvoice(
     const cached = customerTypes.get(customerId);
     if (cached) return cached;
     try {
-      const parsed = CustomerPayload.safeParse(await client.get(customerPath({ id: customerId })));
-      if (!parsed.success) return 'consumer';
-      const kind = parsed.data.externalCustomer.customerType === 'B' ? 'business' : 'consumer';
+      const read = readCustomer(await client.get(customerPath({ id: customerId })));
+      if (!read) return 'consumer';
+      const kind = read.customer.customerType === 'B' ? 'business' : 'consumer';
       // ponytail: clear-all cap, LRU if hit rates matter
       if (customerTypes.size >= MAX_CACHED_CUSTOMERS) customerTypes.clear();
       customerTypes.set(customerId, kind);

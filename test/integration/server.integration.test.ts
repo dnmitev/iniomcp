@@ -288,8 +288,7 @@ describe('built server over stdio with real Keycloak and fake Inio API', () => {
       isError: false,
       text: present(
         {
-          customer: omit(customer, 'workflowsSettings'),
-          serviceLine: omit(serviceLine, 'workflowsSettings'),
+          customer: { ...omit(customer, 'workflowsSettings'), serviceLineName: serviceLine.name },
           effectivePause: { isPaused: false },
         },
         false,
@@ -319,9 +318,15 @@ describe('built server over stdio with real Keycloak and fake Inio API', () => {
     );
     expect(result).toEqual({
       isError: false,
-      text: present({ customer, serviceLine, effectivePause: { isPaused: false } }, false),
+      text: present(
+        {
+          customer: { ...customer, serviceLineName: serviceLine.name },
+          effectivePause: { isPaused: false },
+        },
+        false,
+      ),
     });
-    expect(result.text.split('"workflowsSettings"')).toHaveLength(3);
+    expect(result.text.split('"workflowsSettings"')).toHaveLength(2);
   });
 
   it('list_customer_pauses drops temporalWorkflowId and redacts createdBy', async () => {

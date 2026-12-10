@@ -242,11 +242,19 @@ export async function startFakeInioApi(): Promise<FakeInioApi> {
     } else if (v1 === 'v1' && root === 'customers') {
       if (a === undefined) return list([customer]);
       if (a === 'by-number' && b === customerNo && c === undefined) {
-        return ok({ externalCustomer: customer, serviceLine, effectivePause: { isPaused: false } });
+        return ok({
+          ...customer,
+          serviceLineName: serviceLine.name,
+          effectivePause: { isPaused: false },
+        });
       }
       // The invoice fixture's customer is served too, so get_invoice can look up its type.
       if ((a === customerId || a === String(invoice.customerId)) && b === undefined) {
-        return ok({ externalCustomer: customer, serviceLine, effectivePause: { isPaused: false } });
+        return ok({
+          ...customer,
+          serviceLineName: serviceLine.name,
+          effectivePause: { isPaused: false },
+        });
       }
       if (a === customerId && b === 'pauses' && c === undefined) return ok(pauses);
       if (a === customerId && b === 'pauses' && c === pauses[0]?.id) return ok(pauses[0]);

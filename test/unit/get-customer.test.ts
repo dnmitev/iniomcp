@@ -208,6 +208,28 @@ describe('get_customer output', () => {
     expect(text).not.toContain('drop-me');
   });
 
+  it('reads the flat answer (AS-6562): customer fields plus effectivePause, no serviceLine', async () => {
+    const { externalCustomer, effectivePause } = PAYLOAD;
+    const { call } = await setup(() =>
+      Promise.resolve({ ...externalCustomer, serviceLineName: 'Standard', effectivePause }),
+    );
+    expect(textOf(await call({ id: CID }))).toBe(
+      JSON.stringify({
+        customer: { ...CUSTOMER_REDACTED, serviceLineName: 'Standard' },
+        effectivePause: PAUSE,
+      }),
+    );
+  });
+
+  it('drops workflowsSettings from the flat answer unless asked', async () => {
+    const flat = { ...PAYLOAD.externalCustomer, workflowsSettings: { a: 1 }, effectivePause: null };
+    const { call } = await setup(() => Promise.resolve(flat));
+    expect(textOf(await call({ id: CID }))).not.toContain('workflowsSettings');
+    expect(textOf(await call({ id: CID, includeWorkflowSettings: true }))).toContain(
+      'workflowsSettings',
+    );
+  });
+
   it('drops a null effectivePause and serviceLine', async () => {
     const { call } = await setup(() =>
       Promise.resolve({ ...PAYLOAD, serviceLine: null, effectivePause: null }),
@@ -299,6 +321,7 @@ describe('get_customer errors', () => {
     ['an array', [PAYLOAD]],
     ['an object without externalCustomer', { serviceLine: SERVICE_LINE }],
     ['a null externalCustomer', { ...PAYLOAD, externalCustomer: null }],
+    ['a flat object without customerNo', { id: CID, effectivePause: null }],
   ])('rejects %s as an unexpected customer payload', async (_label, payload) => {
     const { call } = await setup(() => Promise.resolve(payload));
     const result = await call({ id: CID });
