@@ -19,6 +19,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - `update_customer` no longer accepts `null` for `languageCode`; the API cannot clear it.
 - Customer and invoice numbers containing `/` are rejected with a message that points to the id, because the API cannot look them up by number. `create_customer` and `create_payment` still accept them.
 - Due-date and stop-until changes are recorded as `inio-mcp` in Inio's audit fields.
+- Stopping the HTTP server no longer cuts running calls after half a second. They get up to 20 seconds to finish and answer; an idle server still exits at once, and a second signal exits immediately. With Docker, use `docker stop -t 30`.
+- `get_invoice_retry_attempts`, `reset_invoice_stage`, `create_credit_invoice` and `update_invoice_due_date` no longer discard the whole API answer when a key that is only shown is missing.
 
 ### Changed
 
@@ -27,11 +29,14 @@ All notable changes to this project are documented here. The format follows [Kee
 - `create_payment`, `create_credit_invoice` and `match_credit_invoice` warn that a `paidDate` before a reminder fee was added can waive that fee, which cannot be undone, so the user must agree first. For a past `paidDate`, `create_payment` also says that less than the requested amount may have been booked, or, when the payment is refused, that the fee may already have been waived.
 - `create_payment` warns that an amount above the remaining balance may be booked as an overpayment, which no tool can undo.
 - `update_customer_pause` says that a new `startAt` must be tomorrow or later (UTC).
+- The log says more about failures: `tool call` lines of failed calls have the error `code`, failed token requests and unreadable API answers log a `warn` line with the `cause`, and write calls log a `tool call started` line before they run.
 
 ### Security
 
 - The delivery recipient (`to`) in the invoice history is redacted for consumers and unknown customer types. For SMS and paper it holds a phone number or a postal address, which `get_invoice` returned in clear. `message` and `einvFallback` are redacted too, because they may hold text about a person.
 - `firstName`, `lastName` and `dateOfBirth` are redacted for consumers and unknown customer types, also in per-field error messages.
+- Email addresses with non-ASCII letters (`a@företag.se`, `jörgen.ström@example.se`) are redacted inside text. They were missed or only partly hidden.
+- A very long text without spaces no longer blocks the server while it is searched for email addresses.
 
 ## [0.7.1] - 2026-12-10
 

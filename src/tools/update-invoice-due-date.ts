@@ -22,11 +22,12 @@ const Input = z
   })
   .refine(exactlyOneRef, EXACTLY_ONE_REF);
 
+// invoiceNo shows that this is an invoice and dueDate confirms the change; the rest is only shown.
 const Invoice = z.object({
   invoiceNo: z.string(),
   dueDate: z.unknown(),
-  stage: z.unknown(),
-  status: z.unknown(),
+  stage: z.unknown().optional(),
+  status: z.unknown().optional(),
 });
 
 export function registerUpdateInvoiceDueDate(

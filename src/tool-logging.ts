@@ -17,8 +17,9 @@ export type ToolLogOptions = {
   client?: () => { name: string; version: string } | undefined;
 };
 
-/** Wraps a tool handler to log one info line per call with duration, outcome and response size.
- * Writes also log the identifier args as `target`; no other arg is ever logged. */
+/** Wraps a tool handler to log one info line per call with duration, outcome, error code and response
+ * size. Writes also log a line when they start, so a call cut by a restart leaves a trace, and the
+ * identifier args as `target`; no other arg is ever logged. */
 export function withToolLogging<A extends object, E, R extends ToolResult>(
   logger: Pick<Logger, 'info'>,
   tool: string,
@@ -28,20 +29,25 @@ export function withToolLogging<A extends object, E, R extends ToolResult>(
   return async (args, extra) => {
     const started = performance.now();
     const user = userOf(extra);
-    const log = (outcome: 'ok' | 'error', responseBytes: number) => {
+    const clientInfo = client?.();
+    const caller = {
+      ...(clientInfo && { client: { name: clientInfo.name, version: clientInfo.version } }),
+      ...(user && { user }),
+      ...(write && { write, ...targetOf(args) }),
+    };
+    if (write) logger.info({ tool, ...caller }, 'tool call started');
+    const log = (outcome: 'ok' | 'error', responseBytes: number, code?: string) => {
       const durationMs = Math.round(performance.now() - started);
       const approxTokens = Math.ceil(responseBytes / 4);
-      const clientInfo = client?.();
       logger.info(
         {
           tool,
           durationMs,
           outcome,
+          ...(code && { code }),
           responseBytes,
           approxTokens,
-          ...(clientInfo && { client: { name: clientInfo.name, version: clientInfo.version } }),
-          ...(user && { user }),
-          ...(write && { write, ...targetOf(args) }),
+          ...caller,
         },
         'tool call',
       );
@@ -57,10 +63,14 @@ export function withToolLogging<A extends object, E, R extends ToolResult>(
       (sum, c) => sum + (c.type === 'text' ? Buffer.byteLength(c.text ?? '') : 0),
       0,
     );
-    log(result.isError ? 'error' : 'ok', bytes);
+    if (result.isError) log('error', bytes, errorCode(result.content[0]?.text));
+    else log('ok', bytes);
     return result;
   };
 }
+
+/** The code an error text starts with ("NOT_FOUND: …"); never any of the message. */
+const errorCode = (text = '') => /^[A-Z][A-Z0-9_]*(?=: )/.exec(text)?.[0];
 
 function targetOf(args: object): { target?: Record<string, unknown> } {
   const record = new Map(Object.entries(args));

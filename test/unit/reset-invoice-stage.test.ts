@@ -279,6 +279,13 @@ describe('reset_invoice_stage output', () => {
     expect(textOf(result)).not.toContain('wf-secret-123');
   });
 
+  it.each(Object.keys(PLAN))('returns the rest of the plan when %s is missing', async (key) => {
+    const without = (plan: object) =>
+      Object.fromEntries(Object.entries(plan).filter(([k]) => k !== key));
+    const { call } = await setup({ post: () => Promise.resolve(without(API_PLAN)) });
+    expect(JSON.parse(textOf(await call(ARGS)))).toStrictEqual(without(PLAN));
+  });
+
   it('keeps false booleans and drops empty plan fields', async () => {
     const { call } = await setup({
       post: () =>
@@ -298,6 +305,9 @@ describe('reset_invoice_stage output', () => {
     ['null', null],
     ['an array', [API_PLAN]],
     ['a string', 'Success'],
+    ['an empty object', {}],
+    ['an object with none of the plan keys', { workflowId: 'wf-secret-123' }],
+    ['an object with only empty plan keys', { targetStage: null, plannedSteps: [] }],
   ])('reports success with a note when the plan is %s', async (_label, plan) => {
     const { call } = await setup({ post: () => Promise.resolve(plan) });
     const result = await call(ARGS);

@@ -30,11 +30,14 @@ Use the published releases rather than building from source: the npm package `@d
 
 Both can be on at once. With a shared token, everyone who has it has the same access and the logs cannot tell people apart. With OAuth, each person signs in with their own account at your identity provider (for example Microsoft Entra ID, Okta, Google or Keycloak), and every tool call is logged with their user id and username. Follow the [provider checklist](hosting.md#sign-in-with-oauth).
 
+**Restrict who can sign in at your provider.** The server has no user list or roles: every account that can get a token for its audience can use it, and all of them get the same tools, including the write tools if you turn them on. Assign only the people who should have that access. To give groups different tools, run a separate server for each group, with its own audience.
+
 With **Microsoft Entra ID**:
 
 - set `MCP_OAUTH_AUDIENCE` to your app registration's Application ID URI (for example `api://inio-mcp`), not to its client ID;
 - set `MCP_OAUTH_ALLOW_UNTYPED_TOKENS=true`: Entra access tokens carry no access-token type marker, so the server refuses them otherwise;
-- register the MCP server URL as an Application ID URI on that app, or Claude's token request fails with `AADSTS9010010`.
+- register the MCP server URL as an Application ID URI on that app, or Claude's token request fails with `AADSTS9010010`;
+- restrict sign-in to assigned users, because by default every user in your tenant can get a token: in **Enterprise applications**, open the application that belongs to that app registration, set **Properties** > **Assignment required?** to **Yes**, and add the people or groups under **Users and groups**.
 
 ## Agent platforms
 
@@ -72,6 +75,7 @@ What is redacted is listed in [Data protection](https://github.com/dnmitev/iniom
 - [ ] API client ID and secret, API URL and token URL from Inio
 - [ ] Server reachable only through TLS; Inio API reachable from the server
 - [ ] Shared token, OAuth with your provider, or both
+- [ ] With OAuth: only the people who should have access are assigned at your provider
 - [ ] Writes, write allowlist, payment limit and redaction decided
 - [ ] Version (and image digest) pinned
 - [ ] Users have the URL and their client's [setup guide](https://github.com/dnmitev/iniomcp#set-up-your-client)

@@ -26,7 +26,10 @@ function setup(responses: Array<Response | Error> = [tokenResponse()]) {
     const next = queue.shift() ?? tokenResponse('tok-extra');
     return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
   });
-  const logger = { debug: vi.fn<(obj: object, msg?: string) => void>() };
+  const logger = {
+    debug: vi.fn<(obj: object, msg?: string) => void>(),
+    warn: vi.fn<(obj: object, msg?: string) => void>(),
+  };
   const provider = createTokenProvider({
     authUrl: AUTH_URL,
     clientId: CLIENT_ID,
@@ -208,6 +211,57 @@ describe('createTokenProvider', () => {
       const { provider } = setup([new Response('not json', { status: 200 })]);
       const err = await errorOf(provider.getToken());
       expect(err.message).toMatch(/^Authentication failed/);
+    });
+  });
+
+  describe('warn logging', () => {
+    const connectError = (code: unknown) =>
+      new TypeError('fetch failed', {
+        cause: Object.assign(new Error(`connect kc.example ${SECRET}`), { code }),
+      });
+
+    it.each<[string, Response | Error, object]>([
+      [
+        'the OAuth error code',
+        json({ error: 'invalid_client', error_description: SECRET }, 401),
+        { status: 401, cause: 'invalid_client' },
+      ],
+      [
+        'free text as error',
+        json({ error: `bad ${SECRET}` }, 400),
+        { status: 400, cause: 'HTTP error' },
+      ],
+      [
+        'text after a code',
+        json({ error: `x ${SECRET}` }, 400),
+        { status: 400, cause: 'HTTP error' },
+      ],
+      [
+        'no error field',
+        new Response('<html>', { status: 503 }),
+        { status: 503, cause: 'HTTP error' },
+      ],
+      ['an unusable 2xx', json({ token: TOKEN }), { status: 200, cause: 'invalid token response' }],
+      ['a network error code', connectError('ECONNREFUSED'), { cause: 'ECONNREFUSED' }],
+      ['a network error without code', new TypeError('fetch failed'), { cause: 'network error' }],
+      ['a non-string network code', connectError(7), { cause: 'network error' }],
+      ['a timeout', new DOMException('late', 'TimeoutError'), { cause: 'timeout' }],
+    ])('logs one warn line with the cause: %s', async (_label, response, fields) => {
+      const { provider, logger } = setup([response]);
+      await errorOf(provider.getToken());
+      expect(logger.warn.mock.calls).toStrictEqual([[fields, 'token request failed']]);
+    });
+
+    it('logs one line when concurrent calls share the failed request', async () => {
+      const { provider, logger } = setup([json({ error: 'invalid_client' }, 401)]);
+      await Promise.allSettled([provider.getToken(), provider.getToken()]);
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not warn on success', async () => {
+      const { provider, logger } = setup();
+      await provider.getToken();
+      expect(logger.warn).not.toHaveBeenCalled();
     });
   });
 

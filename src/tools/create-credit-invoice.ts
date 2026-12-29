@@ -15,6 +15,7 @@ import {
   EXACTLY_ONE_REF,
   exactlyOneRef,
   fail,
+  hasContent,
   isUnreadableSuccess,
   ok,
   present,
@@ -78,12 +79,15 @@ const CreatedItem = z.object({
   quantity: z.unknown().optional(),
 });
 
-const Created = z.object({
-  id: z.unknown(),
-  invoiceNo: z.unknown(),
-  paymentReference: z.unknown(),
-  creditInvoiceItems: z.array(CreatedItem),
-});
+// Only shown, so one missing or odd key must not hide the others; with none the answer is unreadable.
+const Created = z
+  .object({
+    id: z.unknown().optional(),
+    invoiceNo: z.unknown().optional(),
+    paymentReference: z.unknown().optional(),
+    creditInvoiceItems: z.array(CreatedItem).optional().catch(undefined),
+  })
+  .refine(hasContent);
 
 export function registerCreateCreditInvoice(
   server: McpServer,

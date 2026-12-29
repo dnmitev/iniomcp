@@ -21,7 +21,10 @@ const digest = (value: string) => createHash('sha256').update(value).digest();
 
 // ponytail: MCP JSON-RPC requests are a few KiB; raise if a tool takes large input.
 const MAX_REQUEST_BODY_BYTES = 256 * 1024;
-const DRAIN_GRACE_MS = 500;
+/** How long close() lets running requests finish. */
+const DRAIN_MS = 20_000;
+/** What is still open after that gets this long to end cleanly before it is cut. */
+const CUT_GRACE_MS = 500;
 const WARN_INTERVAL_MS = 60_000;
 
 type Reply = { status: 200 | 404 | 401; body: string; headers?: Record<string, string> };
@@ -131,14 +134,27 @@ function buildHandler(config: HttpConfig, deps: Deps) {
 
 export async function startHttpServer(
   config: HttpConfig,
-  deps: Deps = {},
+  { drainMs = DRAIN_MS, ...deps }: Deps & { drainMs?: number } = {},
 ): Promise<{ port: number; close(): Promise<void> }> {
   const { serve, authenticate, warnUnauthorized, close } = buildHandler(config, deps);
   const nodeHandler = toNodeHandler(
     { fetch: (r, ctx) => serve(r, ctx?.authInfo) },
     { maxRequestBodySize: MAX_REQUEST_BODY_BYTES },
   );
+  let running = 0;
+  let onDrained: (() => void) | undefined;
   const server: Server = createServer((req, res) => {
+    // A subscription stream stays open until close() ends it, so it is not work to wait for.
+    if (req.headers['mcp-method'] !== 'subscriptions/listen') {
+      running++;
+      res.once('close', () => {
+        running--;
+        if (!onDrained) return;
+        // Shutting down: a keep-alive connection must not bring in another request.
+        server.closeIdleConnections();
+        if (running === 0) onDrained();
+      });
+    }
     const path = URL.parse(req.url ?? '/', 'http://localhost')?.pathname ?? '';
     void authenticate(req.method, path, req.headers.authorization)
       .then((out) => {
@@ -181,12 +197,21 @@ export async function startHttpServer(
       const serverClosed = new Promise<void>((resolve, fail) => {
         server.close((err) => (err ? fail(err) : resolve()));
       });
-      // In-flight requests get a short grace period before being cut.
-      const cut = setTimeout(() => server.closeAllConnections(), DRAIN_GRACE_MS);
-      cut.unref();
-      try {
+      let cut: NodeJS.Timeout | undefined;
+      const finish = async () => {
+        await new Promise<void>((resolve) => {
+          onDrained = resolve;
+          setTimeout(resolve, drainMs).unref();
+          if (running === 0) resolve();
+        });
+        cut = setTimeout(() => server.closeAllConnections(), CUT_GRACE_MS);
+        // Ends subscription streams and aborts what did not finish in time.
+        await close();
         // Connections finished by the handler shutdown go idle; close them now.
-        await Promise.all([serverClosed, close().finally(() => server.closeIdleConnections())]);
+        server.closeIdleConnections();
+      };
+      try {
+        await Promise.all([serverClosed, finish()]);
       } finally {
         clearTimeout(cut);
       }

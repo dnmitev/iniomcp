@@ -218,6 +218,15 @@ describe('get_invoice_retry_attempts output', () => {
   });
 });
 
+describe('get_invoice_retry_attempts with missing keys', () => {
+  it('returns the attempts and drops the counts the API left out', async () => {
+    const { call } = await setup(() => Promise.resolve({ data: PAYLOAD.data }));
+    const result = await call({ id: ID });
+    expect(result.isError).not.toBe(true);
+    expect(JSON.parse(textOf(result))).toStrictEqual({ attempts: PAYLOAD.data });
+  });
+});
+
 describe('get_invoice_retry_attempts errors', () => {
   it.each([
     ['null', null],

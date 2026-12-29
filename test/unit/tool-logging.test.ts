@@ -46,7 +46,7 @@ describe('withToolLogging pass-through', () => {
     await expect(wrapped({}, {})).resolves.toBe(result);
   });
 
-  it('does not log before the handler settles', () => {
+  it('does not log a read before the handler settles', () => {
     const logger = fakeLogger();
     const wrapped = withToolLogging(logger, 't', () => new Promise<Result>(() => {}));
     void wrapped({}, {});
@@ -79,7 +79,14 @@ describe('withToolLogging success line', () => {
     await wrapped({}, {});
     expect(logger.info.mock.calls).toEqual([
       [
-        { tool: 't', durationMs: 7, outcome: 'error', responseBytes: 12, approxTokens: 3 },
+        {
+          tool: 't',
+          durationMs: 7,
+          outcome: 'error',
+          code: 'NOT_FOUND',
+          responseBytes: 12,
+          approxTokens: 3,
+        },
         'tool call',
       ],
     ]);
@@ -192,8 +199,67 @@ describe('withToolLogging when the handler throws', () => {
   });
 });
 
+describe('withToolLogging error code', () => {
+  const lineFor = async (result: Result) => {
+    const logger = fakeLogger();
+    await withToolLogging(logger, 't', () => Promise.resolve(result))({}, {});
+    return logger.info.mock.calls[0]?.[0];
+  };
+
+  it.each([
+    ['NOT_FOUND: No such invoice', 'NOT_FOUND'],
+    ['HTTP2_ERROR: x', 'HTTP2_ERROR'],
+  ])('logs the code of %j', async (message, code) => {
+    expect(await lineFor({ ...text(message), isError: true })).toHaveProperty('code', code);
+  });
+
+  it.each([
+    'Cannot reach the Inio auth server.',
+    'Jane: unknown',
+    'see NOT_FOUND: x',
+    'NOT_FOUND',
+    'NOT_FOUND:x',
+  ])('logs no code for %j', async (message) => {
+    expect(await lineFor({ ...text(message), isError: true })).not.toHaveProperty('code');
+  });
+
+  it('logs no code for a successful result or an error without text', async () => {
+    expect(await lineFor(text('NOT_FOUND: x'))).not.toHaveProperty('code');
+    expect(await lineFor({ content: [], isError: true })).not.toHaveProperty('code');
+    const image = { type: 'image' as const, data: '', mimeType: 'image/png' };
+    expect(await lineFor({ content: [image], isError: true })).not.toHaveProperty('code');
+  });
+});
+
+describe('withToolLogging write start line', () => {
+  it('logs a write when it starts, with the same identifiers, client and user', () => {
+    const logger = fakeLogger();
+    const wrapped = withToolLogging(logger, 't', () => new Promise<Result>(() => {}), {
+      write: true,
+      client: () => ({ name: 'claude', version: '1.2.3' }),
+    });
+    const extra = {
+      http: { authInfo: { token: 'jwt', extra: { sub: 'u-1', email: 'a@b.example' } } },
+    };
+    void wrapped({ number: 'N-1', amount: 123.45, reason: 'free text' }, extra);
+    expect(logger.info.mock.calls).toStrictEqual([
+      [
+        {
+          tool: 't',
+          client: { name: 'claude', version: '1.2.3' },
+          user: { sub: 'u-1' },
+          write: true,
+          target: { number: 'N-1' },
+        },
+        'tool call started',
+      ],
+    ]);
+  });
+});
+
 describe('withToolLogging attribution', () => {
-  const lineOf = (logger: ReturnType<typeof fakeLogger>) => logger.info.mock.calls[0]?.[0];
+  // A write logs a start line first; the last line is the finished call.
+  const lineOf = (logger: ReturnType<typeof fakeLogger>) => logger.info.mock.calls.at(-1)?.[0];
   const SENSITIVE = {
     id: 'i-1',
     number: 'N-1',
@@ -258,13 +324,16 @@ describe('withToolLogging attribution', () => {
     expect(lineOf(logger)).not.toHaveProperty('target');
   });
 
-  it('logs the write line on a handler error too, still once', async () => {
+  it('logs the write line on a handler error too, once after the start line', async () => {
     const logger = fakeLogger();
     const wrapped = withToolLogging(logger, 't', () => Promise.reject(new Error('boom')), {
       write: true,
     });
     await expect(wrapped({ id: 'i-1' }, {})).rejects.toThrow('boom');
-    expect(logger.info).toHaveBeenCalledTimes(1);
+    expect(logger.info.mock.calls.map(([, msg]) => msg)).toEqual([
+      'tool call started',
+      'tool call',
+    ]);
     expect(lineOf(logger)).toMatchObject({ outcome: 'error', write: true, target: { id: 'i-1' } });
   });
 
@@ -319,7 +388,7 @@ describe('withToolLogging attribution', () => {
 });
 
 describe('withToolLogging signed-in user', () => {
-  const lineOf = (logger: ReturnType<typeof fakeLogger>) => logger.info.mock.calls[0]?.[0];
+  const lineOf = (logger: ReturnType<typeof fakeLogger>) => logger.info.mock.calls.at(-1)?.[0];
   const ctx = (extra?: Record<string, unknown>, more: Record<string, unknown> = {}) => ({
     http: { authInfo: { token: 'jwt-do-not-log', clientId: 'web', scopes: [], extra, ...more } },
   });

@@ -246,6 +246,45 @@ describe('startHttpServer', () => {
   });
 });
 
+/** fakeFetch whose invoice answers take the given times (ms); the last one repeats. */
+function slowFetch(...delays: number[]) {
+  const base = fakeFetch();
+  return vi.fn<typeof globalThis.fetch>(async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url.startsWith(API_URL)) {
+      const ms = delays.length > 1 ? delays.shift() : delays[0];
+      await new Promise((r) => setTimeout(r, ms));
+    }
+    return base(input, init);
+  });
+}
+
+const callInvoice = (port: number) =>
+  fetch(`http://127.0.0.1:${port}/mcp`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      authorization: `Bearer ${BEARER}`,
+    },
+    body: CALL_BODY,
+  });
+
+const MODERN = '2026-07-28';
+const LISTEN_BODY = JSON.stringify({
+  jsonrpc: '2.0',
+  id: 9,
+  method: 'subscriptions/listen',
+  params: {
+    notifications: { toolsListChanged: true },
+    _meta: {
+      'io.modelcontextprotocol/protocolVersion': MODERN,
+      'io.modelcontextprotocol/clientInfo': { name: 't', version: '0' },
+      'io.modelcontextprotocol/clientCapabilities': {},
+    },
+  },
+});
+
 describe('startHttpServer drain', () => {
   it('close() lets an in-flight request finish when upstream answers within the grace period', async () => {
     const base = fakeFetch();
@@ -271,8 +310,98 @@ describe('startHttpServer drain', () => {
     const res = await pending;
     expect(res.status).toBe(200);
     expect(await res.text()).toContain('INV-1');
+    const answered = Date.now();
     await closing;
+    // The connection is keep-alive: it must be closed once idle, not held until the drain time.
+    expect(Date.now() - answered).toBeLessThan(400);
   });
+
+  it('close() keeps a request alive past the 500 ms cut and refuses new connections', async () => {
+    const slow = slowFetch(700);
+    const server = await startHttpServer(CONFIG, { fetch: slow });
+    const pending = callInvoice(server.port);
+    await vi.waitFor(() => expect(slow).toHaveBeenCalledTimes(2));
+    const closing = server.close();
+    await expect(fetch(`http://127.0.0.1:${server.port}/healthz`)).rejects.toThrow(/fetch failed/);
+    expect(await (await pending).text()).toContain('INV-1');
+    await closing;
+  }, 5_000);
+
+  /** How many calls have reached the API, not counting token requests. */
+  const invoiceCalls = (mock: ReturnType<typeof slowFetch>) =>
+    mock.mock.calls.filter(([input]) => input === `${API_URL}/invoices/${ID}`).length;
+
+  it('close() waits for every running request, not only the first to finish', async () => {
+    const slow = slowFetch(100, 700);
+    const server = await startHttpServer(CONFIG, { fetch: slow });
+    const both = [callInvoice(server.port), callInvoice(server.port)];
+    await vi.waitFor(() => expect(invoiceCalls(slow)).toBe(2), { interval: 10 });
+    const closing = server.close();
+    const texts = await Promise.all(both.map(async (p) => (await p).text()));
+    for (const text of texts) expect(text).toContain('INV-1');
+    await closing;
+  }, 5_000);
+
+  it('close() closes a keep-alive connection once its request is done, while another still runs', async () => {
+    const slow = slowFetch(100, 1_000);
+    const server = await startHttpServer(CONFIG, { fetch: slow });
+    const agent = new http.Agent({ keepAlive: true });
+    const untilDropped = () =>
+      new Promise<number>((resolve, reject) => {
+        const req = http.request(
+          {
+            host: '127.0.0.1',
+            port: server.port,
+            path: '/mcp',
+            method: 'POST',
+            agent,
+            headers: {
+              'content-type': 'application/json',
+              accept: 'application/json, text/event-stream',
+              authorization: `Bearer ${BEARER}`,
+            },
+          },
+          (res) => {
+            res.resume();
+            // Resolves when the server drops the connection, not when the answer ends.
+            res.socket.once('close', () => resolve(Date.now()));
+          },
+        );
+        req.on('error', reject);
+        req.end(CALL_BODY);
+      });
+    const both = [untilDropped(), untilDropped()];
+    await vi.waitFor(() => expect(invoiceCalls(slow)).toBe(2), { interval: 10 });
+    const closing = server.close();
+    const [first = 0, second = 0] = (await Promise.all(both)).sort((a, b) => a - b);
+    expect(second - first).toBeGreaterThan(500);
+    await closing;
+    agent.destroy();
+  }, 5_000);
+
+  it('close() does not wait for an open subscription stream', async () => {
+    const server = await startHttpServer(CONFIG, { fetch: fakeFetch() });
+    const headers = {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      authorization: `Bearer ${BEARER}`,
+      'mcp-protocol-version': MODERN,
+      'mcp-method': 'subscriptions/listen',
+    };
+    const res = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+      method: 'POST',
+      headers,
+      body: LISTEN_BODY,
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/event-stream');
+    const body = res.text().catch(() => 'cut');
+    const started = Date.now();
+    await server.close();
+    // Below the 500 ms cut: the stream ends cleanly and its connection is closed.
+    expect(Date.now() - started).toBeLessThan(400);
+    expect(await body).toContain('"resultType":"complete"');
+  }, 5_000);
 });
 
 describe('startHttpServer lifecycle', () => {
@@ -289,7 +418,7 @@ describe('startHttpServer lifecycle', () => {
     }
   }, 3_000);
 
-  it('close() ends an in-flight request whose Inio call never resolves', async () => {
+  it('close() ends an in-flight request whose Inio call never resolves once the drain time is over', async () => {
     const pending = vi.fn<typeof globalThis.fetch>((input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url === AUTH_URL) {
@@ -297,7 +426,7 @@ describe('startHttpServer lifecycle', () => {
       }
       return new Promise<Response>(() => {});
     });
-    const server = await startHttpServer(CONFIG, { fetch: pending });
+    const server = await startHttpServer(CONFIG, { fetch: pending, drainMs: 50 });
     const outcome = fetch(`http://127.0.0.1:${server.port}/mcp`, {
       method: 'POST',
       headers: {
@@ -653,61 +782,107 @@ describe('startup warning and drain (spawned process)', () => {
     }
   }, 20_000);
 
-  it('SIGTERM with an in-flight authenticated request exits 0 within 2 s and ends the request', async () => {
-    // Upstream auth endpoint that never answers keeps the tools/call pending.
-    const hang = http.createServer(() => {});
-    await new Promise<void>((r) => hang.listen(0, '127.0.0.1', r));
-    const hangAddr = hang.address();
-    if (hangAddr === null || typeof hangAddr === 'string') throw new Error('no port');
-    const hangPort = hangAddr.port;
+  /** Entry point against a local fake API whose payment answer takes `answerMs` (never when undefined). */
+  async function slowPayment(answerMs?: number) {
+    const claims = Buffer.from(JSON.stringify({ inio_client_id: 'c-1' })).toString('base64url');
+    let posts = 0;
+    const api = http.createServer((req, res) => {
+      req.resume();
+      const send = (body: object) =>
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+      if (req.url === '/token') {
+        send({ access_token: `h.${claims}.s`, expires_in: 300 });
+        return;
+      }
+      posts++;
+      if (answerMs !== undefined) setTimeout(send, answerMs, { result: ['pay-1'] });
+    });
+    await new Promise<void>((r) => api.listen(0, '127.0.0.1', r));
+    const address = api.address();
+    if (address === null || typeof address === 'string') throw new Error('no port');
     const port = await freePort();
     const { child, stderr } = spawnEntry({
       MCP_TRANSPORT: 'http',
       MCP_AUTH_TOKEN: BEARER,
       HOST: '127.0.0.1',
       PORT: String(port),
-      INIO_AUTH_URL: `http://127.0.0.1:${hangPort}/token`,
+      INIO_ALLOW_WRITES: 'true',
+      INIO_AUTH_URL: `http://127.0.0.1:${address.port}/token`,
+      INIO_URL: `http://127.0.0.1:${address.port}/v1`,
     });
-    const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
-      child.once('exit', (code, sig) => resolve({ code, signal: sig })),
+    const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
+    const stop = () => {
+      child.kill('SIGKILL');
+      api.closeAllConnections();
+      api.close();
+    };
+    await vi.waitFor(() => expect(stderr()).toContain('server started'), { timeout: 8_000 });
+    const answer = fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${BEARER}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: {
+          name: 'create_payment',
+          arguments: { number: 'INV-1', amount: 10, transactionType: 'direct_payment' },
+        },
+      }),
+    }).then(
+      (res) => res.text(),
+      () => 'cut',
     );
+    await vi.waitFor(() => expect(posts).toBe(1), { timeout: 5_000 });
+    return { child, stderr, exited, answer, stop };
+  }
+
+  it('SIGTERM during a slow payment: the client gets the answer, then the process exits 0', async () => {
+    const { child, stderr, exited, answer, stop } = await slowPayment(1_500);
+    try {
+      expect(stderr()).toContain('"msg":"tool call started"');
+      child.kill('SIGTERM');
+      expect(await answer).toContain('pay-1');
+      expect(await exited).toBe(0);
+      expect(stderr()).toMatch(/"outcome":"ok".*"msg":"tool call"/);
+      expect(stderr()).toContain('"msg":"server stopped"');
+    } finally {
+      stop();
+    }
+  }, 20_000);
+
+  it('a second signal while a call is still running exits at once with 1', async () => {
+    const { child, stderr, exited, answer, stop } = await slowPayment();
+    try {
+      child.kill('SIGTERM');
+      await new Promise((r) => setTimeout(r, 1_200));
+      expect(child.exitCode).toBeNull();
+      const started = Date.now();
+      child.kill('SIGTERM');
+      expect(await exited).toBe(1);
+      expect(Date.now() - started).toBeLessThan(1_000);
+      expect(await answer).toBe('cut');
+      expect(stderr()).not.toContain('server stopped');
+    } finally {
+      stop();
+    }
+  }, 20_000);
+
+  it('stdio mode exits 0 promptly when stdin closes', async () => {
+    const { child, stderr } = spawnEntry({});
+    const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
     try {
       await vi.waitFor(() => expect(stderr()).toContain('server started'), { timeout: 8_000 });
-      const outcome = fetch(`http://127.0.0.1:${port}/mcp`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          accept: 'application/json, text/event-stream',
-          authorization: `Bearer ${BEARER}`,
-        },
-        body: CALL_BODY,
-      }).then(
-        (res) =>
-          res.text().then(
-            () => 'finished',
-            () => 'closed',
-          ),
-        () => 'closed',
-      );
-      await new Promise((r) => setTimeout(r, 500));
-      child.kill('SIGTERM');
       const started = Date.now();
-      const result = await Promise.race([
-        exited,
-        new Promise<'timeout'>((r) => setTimeout(r, 2_000, 'timeout')),
-      ]);
-      expect(result).toEqual({ code: 0, signal: null });
+      child.stdin.end();
+      expect(await exited).toBe(0);
       expect(Date.now() - started).toBeLessThan(2_000);
-      await expect(outcome).resolves.toMatch(/^(finished|closed)$/);
-      expect(
-        stderr()
-          .split('\n')
-          .filter((l) => l.includes('"msg":"server stopped"')),
-      ).toHaveLength(1);
     } finally {
       child.kill('SIGKILL');
-      hang.closeAllConnections();
-      hang.close();
     }
   }, 20_000);
 });
