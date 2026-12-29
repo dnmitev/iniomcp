@@ -21,7 +21,7 @@ concurrency:
 jobs:
   # The same steps as the live job in release.yml.
   live:
-    if: github.repository == 'dnmitev/iniomcp'
+    if: github.repository == 'dnmitev/iniomcp' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: live-tests
