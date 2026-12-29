@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-29
+
 ### Removed
 
 - **Breaking:** `create_payment` no longer accepts `fullPayment`; `amount` is now required. The Inio API refused every payment without an amount. To pay an invoice in full, pass the `remainingAmount` that `get_invoice` shows.
