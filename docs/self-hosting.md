@@ -64,7 +64,7 @@ What is redacted is listed in [Data protection](https://github.com/dnmitev/iniom
 ## Keep it up to date
 
 - Read the [CHANGELOG](https://github.com/dnmitev/iniomcp/blob/main/CHANGELOG.md) before you upgrade, and change the pinned version on purpose.
-- Releases are tested against a live Inio environment before they are published.
+- Releases are tested against a live Inio environment before they are published, and a failing test stops the release. If the release workflow cannot sign in to that environment, it skips these tests with a warning and publishes anyway.
 - Rotate the shared token and your API secret like any other credential. A restart picks up new values.
 
 ## Checklist

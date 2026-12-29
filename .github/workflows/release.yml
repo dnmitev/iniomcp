@@ -69,11 +69,10 @@ jobs:
       - run: npm run test:integration
       - run: npm run test:package
 
-  # Informational only: the test environment rotates its client credentials often, so a
-  # failed sign-in here must not block publishing. Publish jobs do not depend on it.
+  # The test environment rotates its client credentials often, so a failed sign-in only skips
+  # the tests, with a warning. After a sign-in, a failing test blocks everything below.
   live:
     needs: verify
-    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release
@@ -87,18 +86,25 @@ jobs:
         with:
           node-version: 26
       - run: npm ci --ignore-scripts
+      - id: sign-in
+        name: Sign in (a failure skips the live tests)
+        run: node scripts/live-sign-in.mjs
+        env:
+          INIO_CLIENT_ID: ${{ secrets.INIO_CLIENT_ID }}
+          INIO_CLIENT_SECRET: ${{ secrets.INIO_CLIENT_SECRET }}
+          INIO_AUTH_URL: ${{ vars.INIO_AUTH_URL }}
+          INIO_URL: ${{ vars.INIO_URL }}
       - run: npm run test:live
+        if: steps.sign-in.outputs.signed_in == 'true'
         env:
           INIO_LIVE: '1'
           INIO_CLIENT_ID: ${{ secrets.INIO_CLIENT_ID }}
           INIO_CLIENT_SECRET: ${{ secrets.INIO_CLIENT_SECRET }}
           INIO_AUTH_URL: ${{ vars.INIO_AUTH_URL }}
           INIO_URL: ${{ vars.INIO_URL }}
-      - if: failure()
-        run: echo "::warning::Live tests failed; the release went on without them. Check the test environment credentials."
 
   npm:
-    needs: [verify]
+    needs: [verify, live]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release
@@ -141,7 +147,7 @@ jobs:
           fi
 
   image:
-    needs: [verify]
+    needs: [verify, live]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -230,7 +236,7 @@ jobs:
 
   chart:
     # After the image, so a published chart never points at a missing image.
-    needs: [verify, image]
+    needs: [verify, live, image]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -273,7 +279,7 @@ jobs:
           helm show chart "$CHART_REPO/inio-mcp" --version "$VERSION"
 
   release:
-    needs: [verify, npm, image, chart]
+    needs: [verify, live, npm, image, chart]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
