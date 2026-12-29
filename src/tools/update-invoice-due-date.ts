@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import type { InioClient } from '../inio-client.ts';
+import { AUDIT_NAME, type InioClient } from '../inio-client.ts';
 import { noopLogger, type Logger } from '../logger.ts';
 import { REDACTION_NOTE } from '../redact.ts';
 import { InvoiceRef, invoicePath, readBackInvoice } from './invoice-ref.ts';
@@ -54,7 +54,11 @@ export function registerUpdateInvoiceDueDate(
       async ({ id, number, dueDate, reason }) => {
         try {
           const path = invoicePath({ id, number });
-          await client.post(`${path}/update-due-date`, { dueDate, updateReason: reason });
+          await client.post(`${path}/update-due-date`, {
+            dueDate,
+            updateReason: reason,
+            userRealName: AUDIT_NAME,
+          });
           // The API answers only "Success"; read back so the result shows what is stored now.
           const stored = await readBackInvoice(client, path, Invoice);
           const result = {

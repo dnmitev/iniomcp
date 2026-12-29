@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { Client } from '@modelcontextprotocol/client';
 import { registerMatchCreditInvoice } from '../../src/tools/match-credit-invoice.ts';
 import { InioApiError } from '../../src/inio-client.ts';
 import {
@@ -8,7 +9,7 @@ import {
   makeHarness,
   textOf,
   WRITE_ANNOTATIONS,
-  expectAcceptedNote,
+  expectUncertainAdvice,
 } from './helpers/write-tool.ts';
 
 const ID = '3f2b8c1e-4a5d-4e6f-9a7b-1c2d3e4f5a6b';
@@ -17,14 +18,8 @@ const CREDIT_ID = '99999999-aaaa-4bbb-8ccc-dddddddddddd';
 const NOW = Date.UTC(2026, 9, 29, 23, 30, 0);
 const ARGS = { id: ID, creditInvoiceNo: 'CN-1', amount: -10.5 };
 const POST_PATH = `/invoices/${ID}/match-credit-invoice`;
-const INVOICE = {
-  id: ID,
-  invoiceNo: 'INV-1001',
-  remainingAmount: '89.50',
-  paymentStatus: 'partiallyPaid',
-  IBAN: 'SE0000000000000000000',
-  distributionEmailAddress: 'billing@customer.example',
-};
+const BALANCE =
+  'The invoice balance and payment status update in the background, usually within about 10 seconds; read them later with get_invoice.';
 
 const { setup, close } = makeHarness((server, deps) => {
   registerMatchCreditInvoice(server, { ...deps, now: () => NOW });
@@ -33,7 +28,6 @@ afterEach(close);
 
 const impl = () => ({
   post: () => Promise.resolve(CREDIT_ID),
-  get: () => Promise.resolve(INVOICE),
 });
 
 describe('match_credit_invoice registration', () => {
@@ -50,10 +44,16 @@ describe('match_credit_invoice registration', () => {
     expect(tools[0]?.annotations).toMatchObject(WRITE_ANNOTATIONS);
   });
 
-  it('says it cannot be undone with these tools', async () => {
+  it.each([
+    'cannot be undone with these tools',
+    'before the date a reminder fee was added can waive that fee automatically',
+    'get their agreement',
+    'an unchanged balance is not proof',
+    BALANCE,
+  ])('description mentions %j', async (fragment) => {
     const { client } = await setup(impl());
     const { tools } = await client.listTools();
-    expect(tools[0]?.description ?? '').toContain('cannot be undone with these tools');
+    expect(tools[0]?.description ?? '').toContain(fragment);
   });
 
   it('advertises a strict schema', async () => {
@@ -111,7 +111,7 @@ describe('match_credit_invoice property descriptions', () => {
 });
 
 describe('match_credit_invoice request', () => {
-  it('posts to /invoices/<id>/match-credit-invoice, then reads the invoice back by id', async () => {
+  it('posts to /invoices/<id>/match-credit-invoice and never reads the invoice', async () => {
     const { inio, call } = await setup(impl());
     await call(ARGS);
     expect(inio.post).toHaveBeenCalledTimes(1);
@@ -119,33 +119,15 @@ describe('match_credit_invoice request', () => {
       POST_PATH,
       { creditInvoiceNo: 'CN-1', amount: -10.5 },
     ]);
-    expect(inio.get).toHaveBeenCalledTimes(1);
-    expect(inio.get).toHaveBeenCalledWith(`/invoices/${ID}`);
+    expect(inio.get).not.toHaveBeenCalled();
   });
 
-  it('uses the encoded by-number path for both calls', async () => {
+  it('uses the encoded by-number path', async () => {
     const { inio, call } = await setup(impl());
-    await call({ number: 'INV 1/2', creditInvoiceNo: 'CN-1', amount: -1 });
+    await call({ number: 'INV 1?2', creditInvoiceNo: 'CN-1', amount: -1 });
     expect(inio.post.mock.calls[0]?.[0]).toBe(
-      '/invoices/by-number/INV%201%2F2/match-credit-invoice',
+      '/invoices/by-number/INV%201%3F2/match-credit-invoice',
     );
-    expect(inio.get).toHaveBeenCalledWith('/invoices/by-number/INV%201%2F2');
-  });
-
-  it('writes before it reads back', async () => {
-    const order: string[] = [];
-    const { call } = await setup({
-      post: () => {
-        order.push('post');
-        return Promise.resolve(CREDIT_ID);
-      },
-      get: () => {
-        order.push('get');
-        return Promise.resolve(INVOICE);
-      },
-    });
-    await call(ARGS);
-    expect(order).toEqual(['post', 'get']);
   });
 
   it('sends paidDate for today (UTC) without additionalInformation', async () => {
@@ -296,7 +278,7 @@ describe('match_credit_invoice input validation', () => {
 });
 
 describe('match_credit_invoice output', () => {
-  it('reports the match with the read-back remaining amount and payment status', async () => {
+  it('reports the match with a note about the balance', async () => {
     const { call } = await setup(impl());
     const result = await call(ARGS);
     expect(result.isError).not.toBe(true);
@@ -307,20 +289,9 @@ describe('match_credit_invoice output', () => {
         creditInvoiceNo: 'CN-1',
         amount: -10.5,
         creditInvoiceId: CREDIT_ID,
-        remainingAmount: '89.50',
-        paymentStatus: 'partiallyPaid',
+        note: BALANCE,
       }),
     );
-  });
-
-  it('reads a numeric remainingAmount back instead of the readBack note', async () => {
-    const { call } = await setup({
-      post: () => Promise.resolve(CREDIT_ID),
-      get: () => Promise.resolve({ ...INVOICE, remainingAmount: 100 }),
-    });
-    const body = JSON.parse(textOf(await call(ARGS)));
-    expect(body).toMatchObject({ remainingAmount: 100, paymentStatus: 'partiallyPaid' });
-    expect(body).not.toHaveProperty('readBack');
   });
 
   it('names the invoice by the number it was given', async () => {
@@ -333,52 +304,14 @@ describe('match_credit_invoice output', () => {
     const { call } = await setup(impl());
     expect(JSON.parse(textOf(await call({ ...ARGS, amount: 0 })))).toMatchObject({ amount: 0 });
   });
-
-  it('never includes other invoice fields or PII', async () => {
-    const { call } = await setup(impl());
-    const text = textOf(await call(ARGS));
-    for (const leak of ['IBAN', 'customer.example']) expect(text).not.toContain(leak);
-  });
-
-  it.each([
-    [
-      'a NOT_FOUND error',
-      () => Promise.reject(new InioApiError(404, 'NOT_FOUND', 'Gone', 'c-7')),
-      'NOT_FOUND: Gone (correlationId c-7)',
-    ],
-    [
-      'a timeout',
-      () =>
-        Promise.reject(new InioApiError(0, 'TIMEOUT', 'The Inio API did not respond within 30 s.')),
-      'TIMEOUT: The Inio API did not respond within 30 s.',
-    ],
-    [
-      'an empty object',
-      () => Promise.resolve({}),
-      'UPSTREAM_ERROR: Unexpected invoice payload from the Inio API.',
-    ],
-    [
-      'null',
-      () => Promise.resolve(null),
-      'UPSTREAM_ERROR: Unexpected invoice payload from the Inio API.',
-    ],
-  ])('still reports the match when the read-back fails with %s', async (_label, get, text) => {
-    const { call } = await setup({
-      post: () => Promise.resolve(CREDIT_ID),
-      get,
-    });
-    const result = await call(ARGS);
-    expect(result.isError).not.toBe(true);
-    expect(JSON.parse(textOf(result))).toStrictEqual({
-      matched: true,
-      invoice: ID,
-      creditInvoiceNo: 'CN-1',
-      amount: -10.5,
-      creditInvoiceId: CREDIT_ID,
-      readBack: `Could not read the invoice back: ${text}`,
-    });
-  });
 });
+
+function expectRecordedNote(result: Awaited<ReturnType<Client['callTool']>>): void {
+  expect(result.isError).not.toBe(true);
+  expect(textOf(result)).toBe(
+    `The match was accepted, but the API answer could not be read. Do not send it again. ${BALANCE}`,
+  );
+}
 
 describe('match_credit_invoice response handling', () => {
   it.each([
@@ -388,10 +321,9 @@ describe('match_credit_invoice response handling', () => {
   ])('reports success with a note when the API returns %s instead of an id', async (_l, body) => {
     const { inio, call } = await setup({
       post: () => Promise.resolve(body),
-      get: () => Promise.resolve(INVOICE),
     });
     const result = await call(ARGS);
-    expectAcceptedNote(result);
+    expectRecordedNote(result);
     expect(inio.get).not.toHaveBeenCalled();
   });
 });
@@ -400,7 +332,6 @@ describe('match_credit_invoice errors', () => {
   it('returns a business-rule rejection as the API error text and does not read back', async () => {
     const { inio, call } = await setup({
       post: () => Promise.reject(new InioApiError(400, 'BAD_REQUEST', 'Customers differ', 'c-4')),
-      get: () => Promise.resolve(INVOICE),
     });
     const result = await call(ARGS);
     expect(result.isError).toBe(true);
@@ -422,15 +353,21 @@ describe('match_credit_invoice errors', () => {
     );
   });
 
-  it('returns the uncertain-outcome timeout text as an error and does not read back', async () => {
+  it.each([
+    [0, 'TIMEOUT'],
+    [500, 'INTERNAL_ERROR'],
+    [503, 'UNAVAILABLE'],
+  ])('keeps an uncertain outcome (status %i) an error with the advice', async (status, code) => {
     const message =
-      'The Inio API did not respond within 30 s. The change may or may not have been applied; check before retrying.';
+      'No answer. The change may or may not have been applied; check the current state first.';
     const { inio, call } = await setup({
-      post: () => Promise.reject(new InioApiError(0, 'TIMEOUT', message)),
+      post: () => Promise.reject(new InioApiError(status, code, message)),
     });
     const result = await call(ARGS);
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toBe(`TIMEOUT: ${message}`);
+    expect(textOf(result).startsWith(`${code}: ${message}`)).toBe(true);
+    expectUncertainAdvice(textOf(result));
+    expect(inio.post).toHaveBeenCalledTimes(1);
     expect(inio.get).not.toHaveBeenCalled();
   });
 });
@@ -464,7 +401,9 @@ describe('match_credit_invoice accepted write with an unreadable answer', () => 
     async (status) => {
       const err = new InioApiError(status, 'UPSTREAM_ERROR', 'Unexpected response');
       const { call } = await setup({ ...impl(), post: () => Promise.reject(err) });
-      expectAcceptedNote(await call(ARGS));
+      const result = await call(ARGS);
+      expect(result.isError).not.toBe(true);
+      expectRecordedNote(result);
     },
   );
 

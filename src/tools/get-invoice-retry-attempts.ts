@@ -24,7 +24,7 @@ type Deps = {
 const Input = z
   .strictObject({
     ...InvoiceRef,
-    // The API ignores `page` (same items on every page), so only limit is exposed (Jira AS-7100).
+    // Only limit is exposed: the newest attempts answer the question, so there is no paging.
     limit: z.int().min(1).max(50).default(10).describe('Maximum attempts to return, 1-50'),
   })
   .refine(exactlyOneRef, EXACTLY_ONE_REF);
@@ -32,7 +32,9 @@ const Input = z
 const Payload = z.object({
   data: z.array(z.unknown()),
   failedPaymentCount: z.unknown(),
-  successfullAtemptsCount: z.unknown(),
+  successfulAttemptsCount: z.unknown().optional(),
+  // Older API builds spell the key like this.
+  successfullAtemptsCount: z.unknown().optional(),
   directDebitEligible: z.unknown(),
 });
 
@@ -60,14 +62,14 @@ export function registerGetInvoiceRetryAttempts(
           if (!parsed.success) {
             return fail('UPSTREAM_ERROR: Unexpected retry attempts payload from the Inio API.');
           }
-          const { data, failedPaymentCount, successfullAtemptsCount, directDebitEligible } =
-            parsed.data;
-          // totalItems is dropped: it is only the page length. Compact the attempts, not the
-          // wrapper, so an empty list and zero counts survive.
+          const { data, failedPaymentCount, directDebitEligible } = parsed.data;
+          // totalItems is dropped: older API builds return only the page length there. Compact the
+          // attempts, not the wrapper, so an empty list and zero counts survive.
           const result = {
             attempts: compact(data),
             failedPaymentCount,
-            successfulAttemptsCount: successfullAtemptsCount,
+            successfulAttemptsCount:
+              parsed.data.successfulAttemptsCount ?? parsed.data.successfullAtemptsCount,
             directDebitEligible,
           };
           return ok(presentRaw(result, revealPii));

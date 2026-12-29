@@ -97,8 +97,8 @@ describe('update_customer request', () => {
 
   it('patches the encoded by-number path', async () => {
     const { inio, call } = await setup({ patch: updated });
-    await call({ number: 'C 1/2', customerName: 'New Name AB' });
-    expect(inio.patch).toHaveBeenCalledWith('/customers/by-number/C%201%2F2', {
+    await call({ number: 'C 1?2', customerName: 'New Name AB' });
+    expect(inio.patch).toHaveBeenCalledWith('/customers/by-number/C%201%3F2', {
       customerName: 'New Name AB',
     });
   });
@@ -110,14 +110,12 @@ describe('update_customer request', () => {
       distributionEmailAddress2: null,
       distributionEmailAddress3: null,
       mobilePhoneNo: null,
-      languageCode: null,
       shippingAddress: null,
     });
     expect(inio.patch.mock.calls[0]?.[1]).toStrictEqual({
       distributionEmailAddress2: null,
       distributionEmailAddress3: null,
       mobilePhoneNo: null,
-      languageCode: null,
       shippingAddress: null,
     });
   });
@@ -250,6 +248,7 @@ describe('update_customer input validation', () => {
     ],
     ['a phone with 18 digits', { id: CID, mobilePhoneNo: `+${'1'.repeat(18)}` }, 'mobilePhoneNo'],
     ['an unknown languageCode', { id: CID, languageCode: 'FR' }, 'languageCode'],
+    ['a null languageCode', { id: CID, languageCode: null }, 'languageCode'],
     ['a lowercase languageCode', { id: CID, languageCode: 'en' }, 'languageCode'],
     ['a 3-letter countryCode', { id: CID, customerAddress: { countryCode: 'SWE' } }, 'countryCode'],
     ['an empty city', { id: CID, customerAddress: { city: '' } }, 'city'],

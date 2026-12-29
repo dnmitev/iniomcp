@@ -18,7 +18,9 @@ const Input = z
   .strictObject({
     customerId: z.uuid().describe('Customer UUID'),
     pauseId: z.uuid().describe('Pause UUID'),
-    startAt: IsoDate.optional().describe('New first day, YYYY-MM-DD (scheduled pauses only)'),
+    startAt: IsoDate.optional().describe(
+      'New first day, YYYY-MM-DD, tomorrow or later (UTC) (scheduled pauses only)',
+    ),
     endAt: IsoDate.nullable()
       .optional()
       .describe('New last day, YYYY-MM-DD, or null for an indefinite pause'),

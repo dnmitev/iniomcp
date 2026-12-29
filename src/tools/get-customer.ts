@@ -45,7 +45,7 @@ export function registerGetCustomer(
     {
       title: 'Get customer',
       description:
-        'Fetch one customer with its service line and any active pause, by UUID (id) or customer number (number); pass exactly one. ' +
+        "Fetch one customer with its service line id and name and the pause in effect from the customer's own pauses (service-line pauses are not included), by UUID (id) or customer number (number); pass exactly one. " +
         REDACTION_NOTE,
       annotations: { readOnlyHint: true, openWorldHint: true },
       inputSchema: Input,

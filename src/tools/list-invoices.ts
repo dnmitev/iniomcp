@@ -113,8 +113,8 @@ export function registerListInvoices(
               invoiceNo,
               customerId,
               customerNo,
-              // The API answers a single or comma-separated status with HTTP 500
-              // (parseCommaSeparated in invoices.controller); repeated keys work. Jira AS-7100.
+              // Older API builds answer a single status with HTTP 500 but accept repeated keys;
+              // current ones accept both and drop duplicates, so sending it twice is always safe.
               status: status?.length === 1 ? [...status, ...status] : status,
               paymentStatus,
               sort,

@@ -78,6 +78,9 @@ function fieldErrorsOf(value: unknown): FieldError[] | undefined {
   });
 }
 
+/** The name pause, due-date and stop-until changes are recorded under (other endpoints may use another one), sent as a header on every write and in the body where the API reads it there. */
+export const AUDIT_NAME = 'inio-mcp';
+
 // Callers cannot override these, in any letter case.
 const RESERVED_HEADERS = ['authorization', 'accept', 'content-type', 'x-user-real-name'];
 
@@ -99,7 +102,7 @@ function isTimeout(err: unknown): boolean {
 function uncertainOutcome({ method }: Request): string {
   return method === 'GET'
     ? ''
-    : ' The change may or may not have been applied; check before retrying.';
+    : ' The change may or may not have been applied; check the current state first.';
 }
 
 /** Retry-After as seconds (delta or HTTP date); undefined when missing, invalid or negative. */
@@ -194,8 +197,9 @@ export function createInioClient({
       headers: {
         ...callerHeaders,
         accept: 'application/json',
-        // Writes are attributed to this server in the Inio audit trail.
-        ...(isWrite ? { 'content-type': 'application/json', 'x-user-real-name': 'inio-mcp' } : {}),
+        // The API records this name for pause changes; other endpoints read the name
+        // from the body (due date, stop-until dates) or use the API client's own name.
+        ...(isWrite ? { 'content-type': 'application/json', 'x-user-real-name': AUDIT_NAME } : {}),
       },
       body: isWrite ? JSON.stringify(body) : undefined,
     };

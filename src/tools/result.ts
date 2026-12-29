@@ -140,3 +140,11 @@ export function clientIdOf(token: string): string {
     throw new Error('The access token has no usable inio_client_id claim.');
   }
 }
+
+/** Payments and credit matches are processed after the API answers, so the balance is not read back. */
+export const BALANCE_NOTE =
+  'The invoice balance and payment status update in the background, usually within about 10 seconds; read them later with get_invoice.';
+
+/** Advice appended to an uncertain outcome (see isUncertainOutcome) of a payment or credit match. */
+export const MAY_BE_RECORDED =
+  ' It may have been recorded, and an unchanged balance is not proof that it was not. Do not send it again: wait, check the invoice with get_invoice, then confirm in the Inio back office.';

@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { redact } from '../../src/redact.ts';
 import { CUSTOMER_KEYS, INVOICE_KEYS, unreviewedKeys } from '../response-keys.ts';
 
 const fixture = (name: string): unknown =>
@@ -12,6 +14,33 @@ describe('reviewed response keys', () => {
 
   it('invoice fixture has no unreviewed keys', () => {
     expect(unreviewedKeys(fixture('invoice.json'), INVOICE_KEYS)).toEqual([]);
+  });
+
+  it('redacts the invoiceAddress of a consumer invoice, but not the country', () => {
+    expect(redact(fixture('invoice.json'))).toMatchObject({
+      invoiceAddress: {
+        countryCode: 'SE',
+        city: '[redacted]',
+        zipCode: '[redacted]',
+        addressLine1: '[redacted]',
+      },
+    });
+  });
+
+  it('hides email, SMS and paper recipients of a consumer invoice, not of a business one', () => {
+    const recipients = (invoice: unknown) =>
+      z
+        .object({ histories: z.array(z.object({ messageData: z.object({ to: z.unknown() }) })) })
+        .parse(invoice)
+        .histories.map((h) => h.messageData.to);
+    const raw = [
+      ['billing@customer.example'],
+      '+46700000000',
+      'Example Street 1, Stockholm, 111 22, SE',
+    ];
+    expect(recipients(fixture('invoice.json'))).toEqual(raw);
+    expect(recipients(redact(fixture('invoice.json')))).toEqual(raw.map(() => '[redacted]'));
+    expect(recipients(redact(fixture('invoice.json'), 'business'))).toEqual(raw);
   });
 
   it('customer fixture is a business customer', () => {

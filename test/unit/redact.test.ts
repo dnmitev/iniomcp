@@ -249,7 +249,7 @@ describe('redact customer-type modes', () => {
     ]);
   });
 
-  it.each(['customername', 'city', 'yourreference'])(
+  it.each(['customername', 'city', 'yourreference', 'firstname', 'lastname', 'dateofbirth'])(
     'adds %s to SENSITIVE_KEYS and the strict predicate',
     (key) => {
       expect(SENSITIVE_KEYS.has(key)).toBe(true);
@@ -257,13 +257,27 @@ describe('redact customer-type modes', () => {
     },
   );
 
-  it.each(['customerName', 'city', 'yourReference'])(
+  it.each(['customerName', 'city', 'yourReference', 'firstName', 'lastName', 'dateOfBirth'])(
     'redacts %s for consumers by default, at any depth and case-insensitively',
     (key) => {
       expect(redact({ [key]: 'x' })).toEqual({ [key]: '[redacted]' });
       expect(redact({ a: [{ [key.toUpperCase()]: 'x' }] })).toEqual({
         a: [{ [key.toUpperCase()]: '[redacted]' }],
       });
+    },
+  );
+
+  it.each([undefined, null, 'C', 'X'])(
+    'hides names and birth date unless the customer is a business (customerType %j)',
+    (customerType) => {
+      const own = { firstName: 'Jane', lastName: 'Doe', dateOfBirth: '1990-01-01' };
+      expect(redact({ customerType, ...own }, 'business')).toEqual({
+        customerType,
+        firstName: '[redacted]',
+        lastName: '[redacted]',
+        dateOfBirth: '[redacted]',
+      });
+      expect(redact({ customerType: 'B', ...own })).toEqual({ customerType: 'B', ...own });
     },
   );
 
@@ -378,6 +392,33 @@ describe('redact customer-type modes', () => {
       e: 1,
       Email: '[redacted]',
     });
+  });
+});
+
+describe('delivery recipient and message keys in histories', () => {
+  const histories = [
+    { messageData: { to: '+46700000000', distributionChannel: 'sms' } },
+    { messageData: { to: 'Main St 1, Stockholm, 111 22, SE', distributionChannel: 'paper' } },
+    { messageData: { to: ['+46700000000', 'a@b.example'], message: 'Jane', einvFallback: 'x' } },
+  ];
+
+  it.each([undefined, 'consumer'] as const)('redacts them for type %j', (type) => {
+    expect(redact({ histories }, type)).toEqual({
+      histories: [
+        { messageData: { to: '[redacted]', distributionChannel: 'sms' } },
+        { messageData: { to: '[redacted]', distributionChannel: 'paper' } },
+        { messageData: { to: '[redacted]', message: '[redacted]', einvFallback: '[redacted]' } },
+      ],
+    });
+  });
+
+  it('keeps them for business customers', () => {
+    expect(redact({ histories }, 'business')).toEqual({ histories });
+  });
+
+  it('matches the whole key only', () => {
+    const input = { total: 1, toDate: 'x', errorMessage: 'Insufficient funds', messageData: {} };
+    expect(redact(input)).toEqual(input);
   });
 });
 

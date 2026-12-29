@@ -125,16 +125,16 @@ describe('reset_invoice_stage request', () => {
     const { inio, call } = await setup({
       get: () => {
         order.push('get');
-        return Promise.resolve({ id: ID, invoiceNo: 'INV 1/2' });
+        return Promise.resolve({ id: ID, invoiceNo: 'INV 1?2' });
       },
       post: () => {
         order.push('post');
         return Promise.resolve(API_PLAN);
       },
     });
-    await call({ number: 'INV 1/2', targetStage: 'reminded', reason: 'r' });
+    await call({ number: 'INV 1?2', targetStage: 'reminded', reason: 'r' });
     expect(order).toEqual(['get', 'post']);
-    expect(inio.get).toHaveBeenCalledWith('/invoices/by-number/INV%201%2F2');
+    expect(inio.get).toHaveBeenCalledWith('/invoices/by-number/INV%201%3F2');
     expect(inio.post.mock.calls[0]?.[0]).toBe(POST_PATH);
   });
 
@@ -344,7 +344,7 @@ describe('reset_invoice_stage errors', () => {
 
   it('returns the uncertain-outcome timeout text verbatim', async () => {
     const message =
-      'The Inio API did not respond within 30 s. The change may or may not have been applied; check before retrying.';
+      'The Inio API did not respond within 30 s. The change may or may not have been applied; check the current state first.';
     const { call } = await setup({
       post: () => Promise.reject(new InioApiError(0, 'TIMEOUT', message)),
     });

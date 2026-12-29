@@ -2,14 +2,22 @@ import { z } from 'zod';
 import { InioApiError, pathSegment, type InioClient } from '../inio-client.ts';
 import { errorText, IsoDate } from './result.ts';
 
+/** A business invoice number as the API accepts it in a request body. */
+export const invoiceNumber = z
+  .string()
+  .min(1)
+  .max(100)
+  .regex(/^[^\p{Cc}]+$/u);
+
 /** id/number fields to spread into an invoice tool's input schema; pair with exactlyOneRef. */
 export const InvoiceRef = {
   id: z.uuid().optional().describe('Invoice UUID'),
-  number: z
-    .string()
-    .min(1)
-    .max(100)
-    .regex(/^[^\p{Cc}]+$/u)
+  // The by-number routes do not match a "/", even when it is percent-encoded.
+  number: invoiceNumber
+    .refine((value) => !value.includes('/'), {
+      message:
+        'Invoice numbers containing "/" cannot be used here; pass the invoice id from list_invoices instead (filter by customer, not by invoiceNo)',
+    })
     .optional()
     .describe('Business invoice number, e.g. INV-1001'),
 };
@@ -75,12 +83,18 @@ export const CreditFields = {
     .describe('Free-text note, up to 100 characters; required when paidDate is in the past'),
 };
 
-/** Refine check and message: a paidDate before today (UTC, as the API counts it) needs additionalInformation. */
+/** Sentence for every tool that takes a paidDate: the API waives the fee without asking. */
+export const FEE_WAIVER_WARNING =
+  'A paidDate before the date a reminder fee was added can waive that fee automatically, which cannot be undone: tell the user and get their agreement first. ';
+
+/** True for a YYYY-MM-DD date before today (UTC, as the API counts it). */
+export const isPastDate = (date: string | undefined, now: () => number): boolean =>
+  date !== undefined && date < new Date(now()).toISOString().slice(0, 10);
+
+/** Refine check and message: a past paidDate needs additionalInformation. */
 export const pastPaidDateRule = (now: () => number) =>
   [
     (a: { paidDate?: string | undefined; additionalInformation?: string | undefined }) =>
-      a.paidDate === undefined ||
-      a.additionalInformation !== undefined ||
-      a.paidDate >= new Date(now()).toISOString().slice(0, 10),
+      a.additionalInformation !== undefined || !isPastDate(a.paidDate, now),
     { message: 'additionalInformation is required when paidDate is in the past' },
   ] as const;

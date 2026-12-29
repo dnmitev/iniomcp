@@ -274,14 +274,14 @@ describe.skipIf(process.env.INIO_LIVE !== '1')('live Inio test environment', () 
         .filter(([k]) => /^(pdfurl|digitalinvoiceurl)$/i.test(k))
         .every(([, v]) => v === '[redacted]'),
     ).toBe(true);
-    // Not a business customer: consumer rules, so address data and emails must be gone.
+    // Not a business customer: consumer rules, so addresses, delivery recipients and emails must be gone.
     const customerId = typeof inv.customerId === 'string' ? inv.customerId : undefined;
     const business = customerId !== undefined && (await customerTypeOf(customerId)) === 'B';
-    const addressRedacted = flatEntries(inv)
-      .filter(([k]) => /^(city|addressline\d*)$/i.test(k))
+    const personalRedacted = flatEntries(inv)
+      .filter(([k]) => /^(city|addressline\d*|to|message|einvfallback)$/i.test(k))
       .every(([, v]) => v === '[redacted]');
     const ibanRedacted = !('IBAN' in inv) || inv.IBAN === '[redacted]';
-    expect(business || (addressRedacted && ibanRedacted && text?.includes('@') === false)).toBe(
+    expect(business || (personalRedacted && ibanRedacted && text?.includes('@') === false)).toBe(
       true,
     );
   }, 120_000);

@@ -9,6 +9,7 @@ import {
   GOOD_DATES,
   BAD_DATES,
   WRITE_ANNOTATIONS,
+  expectUncertainAdvice,
 } from './helpers/write-tool.ts';
 
 const CLIENT_ID = 'client-7f3a9c';
@@ -20,22 +21,22 @@ const jwt = (claims: Record<string, unknown>) =>
 const TOKEN = jwt({ sub: 'svc', inio_client_id: CLIENT_ID });
 
 const ARGS = { number: 'INV-1001', transactionType: 'direct_payment', amount: 10.5 };
-const INVOICE = {
-  id: '3f2b8c1e-4a5d-4e6f-9a7b-1c2d3e4f5a6b',
-  invoiceNo: 'INV-1001',
-  remainingAmount: '89.50',
-  paymentStatus: 'partiallyPaid',
-  IBAN: 'SE0000000000000000000',
-  distributionEmailAddress: 'billing@customer.example',
-};
-const NOTE =
-  'The payment was recorded, but the API answer could not be read. Do not retry; check the invoice first.';
+// 2026-10-29 23:30 UTC: still "today" in UTC, already tomorrow in e.g. UTC+2.
+const NOW = Date.UTC(2026, 9, 29, 23, 30, 0);
+const BALANCE =
+  'The invoice balance and payment status update in the background, usually within about 10 seconds; read them later with get_invoice.';
+const NOTE = `The payment was recorded, but the API answer could not be read. Do not send it again. ${BALANCE}`;
+const LOWER =
+  'paidDate is in the past: if a reminder fee was added after that date, the fee may have been waived and less than the requested amount booked. Check the invoice.';
+const FEE_HINT =
+  ' paidDate is in the past, so a reminder fee may already have been waived although the payment was refused; check the invoice with get_invoice.';
 
 let token = TOKEN;
 let maxPaymentAmount: number | undefined;
 const { setup, close } = makeHarness((server, deps) => {
   registerCreatePayment(server, {
     ...deps,
+    now: () => NOW,
     tokens: { getToken: () => Promise.resolve(token) },
     ...(maxPaymentAmount === undefined ? {} : { maxPaymentAmount }),
   });
@@ -48,7 +49,6 @@ afterEach(async () => {
 
 const impl = () => ({
   post: () => Promise.resolve([PAYMENT_ID]),
-  get: () => Promise.resolve(INVOICE),
 });
 
 describe('create_payment registration', () => {
@@ -67,11 +67,13 @@ describe('create_payment registration', () => {
 
   it.each([
     'records a new payment',
-    'never retry',
+    'never send the same payment twice',
+    'an unchanged balance is not proof',
     'get_invoice',
-    'remainingAmount',
-    'fullPayment',
-    'remaining amount',
+    'Inio back office',
+    'before the date a reminder fee was added can waive that fee automatically',
+    'get their agreement',
+    'less than the requested amount may be booked',
     'cannot be undone with these tools',
   ])('description mentions %j', async (fragment) => {
     const { client } = await setup(impl());
@@ -86,13 +88,11 @@ describe('create_payment registration', () => {
     expect(Object.keys(schema?.properties ?? {}).sort()).toEqual([
       'additionalInformation',
       'amount',
-      'confirmFeeAutoRemoval',
-      'fullPayment',
       'number',
       'paidDate',
       'transactionType',
     ]);
-    expect([...(schema?.required ?? [])].sort()).toEqual(['number', 'transactionType']);
+    expect([...(schema?.required ?? [])].sort()).toEqual(['amount', 'number', 'transactionType']);
     expect(schema).toMatchObject({
       additionalProperties: false,
       properties: {
@@ -101,7 +101,6 @@ describe('create_payment registration', () => {
           enum: ['direct_payment', 'good_will', 'bank', 'reminder_fee_waiver'],
         },
         additionalInformation: { type: 'string', minLength: 1, maxLength: 100 },
-        confirmFeeAutoRemoval: { type: 'boolean' },
       },
     });
   });
@@ -112,10 +111,7 @@ describe('create_payment registration', () => {
     const props = z
       .record(z.string(), z.looseObject({ description: z.string().min(1) }))
       .parse(tools[0]?.inputSchema.properties);
-    expect(Object.keys(props)).toHaveLength(7);
-    // The fee waiver must be explained so the assistant asks before enabling it.
-    expect(props.confirmFeeAutoRemoval?.description).toMatch(/backdated/);
-    expect(props.confirmFeeAutoRemoval?.description).toMatch(/escalation fee/);
+    expect(Object.keys(props)).toHaveLength(5);
   });
 });
 
@@ -137,27 +133,18 @@ describe('create_payment request', () => {
     ]);
   });
 
-  it('omits amount for fullPayment', async () => {
-    const { inio, call } = await setup(impl());
-    await call({ number: 'INV-1001', transactionType: 'bank', fullPayment: true });
-    expect(inio.post.mock.calls[0]?.[1]).toStrictEqual([
-      { clientId: CLIENT_ID, invoiceNo: 'INV-1001', transactionType: 'bank' },
-    ]);
-  });
-
   it('sends a capital and fee breakdown as given', async () => {
     const { inio, call } = await setup(impl());
     await call({ ...ARGS, amount: { capital: 5, fee: 1.25 } });
     expect(inio.post.mock.calls[0]?.[1]).toMatchObject([{ amount: { capital: 5, fee: 1.25 } }]);
   });
 
-  it('sends paidDate, additionalInformation and confirmFeeAutoRemoval when given', async () => {
+  it('sends paidDate and additionalInformation when given', async () => {
     const { inio, call } = await setup(impl());
     await call({
       ...ARGS,
       paidDate: '2020-01-02',
       additionalInformation: 'Bank ref 1',
-      confirmFeeAutoRemoval: true,
     });
     expect(inio.post.mock.calls[0]?.[1]).toStrictEqual([
       {
@@ -167,15 +154,8 @@ describe('create_payment request', () => {
         amount: 10.5,
         paidDate: '2020-01-02',
         additionalInformation: 'Bank ref 1',
-        confirmFeeAutoRemoval: true,
       },
     ]);
-  });
-
-  it('sends confirmFeeAutoRemoval false when given', async () => {
-    const { inio, call } = await setup(impl());
-    await call({ ...ARGS, confirmFeeAutoRemoval: false });
-    expect(inio.post.mock.calls[0]?.[1]).toMatchObject([{ confirmFeeAutoRemoval: false }]);
   });
 
   it.each(['direct_payment', 'good_will', 'bank', 'reminder_fee_waiver'])(
@@ -228,20 +208,12 @@ describe('create_payment request', () => {
 
 describe('create_payment input validation', () => {
   it.each([
+    ['a missing amount', { number: 'INV-1', transactionType: 'bank' }, 'amount'],
+    ['fullPayment', { ...ARGS, fullPayment: true }, 'Unrecognized key: "fullPayment"'],
     [
-      'neither amount nor fullPayment',
-      { number: 'INV-1', transactionType: 'bank' },
-      'Provide exactly one of amount or fullPayment.',
-    ],
-    [
-      'both amount and fullPayment',
-      { ...ARGS, fullPayment: true },
-      'Provide exactly one of amount or fullPayment.',
-    ],
-    [
-      'fullPayment false without amount',
-      { number: 'INV-1', transactionType: 'bank', fullPayment: false },
-      'fullPayment',
+      'confirmFeeAutoRemoval',
+      { ...ARGS, confirmFeeAutoRemoval: true },
+      'Unrecognized key: "confirmFeeAutoRemoval"',
     ],
     [
       'a breakdown for bank',
@@ -294,11 +266,6 @@ describe('create_payment input validation', () => {
       { ...ARGS, additionalInformation: 'x'.repeat(101) },
       'additionalInformation',
     ],
-    [
-      'a non-boolean confirmFeeAutoRemoval',
-      { ...ARGS, confirmFeeAutoRemoval: 'yes' },
-      'confirmFeeAutoRemoval',
-    ],
   ])('rejects %s without calling the API', async (_label, args, fragment) => {
     const { inio, call } = await setup(impl());
     const result = await call(args);
@@ -314,14 +281,6 @@ describe('create_payment input validation', () => {
     const result = await call({ ...ARGS, paidDate });
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain('paidDate');
-    expect(inio.post).not.toHaveBeenCalled();
-  });
-
-  it.each(['..', '.'])('rejects the number %j as an invalid path segment', async (number) => {
-    const { inio, call } = await setup(impl());
-    const result = await call({ ...ARGS, number });
-    expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain('Invalid path segment');
     expect(inio.post).not.toHaveBeenCalled();
   });
 });
@@ -365,76 +324,53 @@ describe('create_payment client id from the token', () => {
 });
 
 describe('create_payment output', () => {
-  it('returns the payment with the invoice read back by number, redacted', async () => {
+  it('returns the payment with a note about the balance, and never reads the invoice', async () => {
     const { inio, call } = await setup(impl());
     const result = await call(ARGS);
     expect(result.isError).not.toBe(true);
-    expect(inio.get.mock.calls).toEqual([['/invoices/by-number/INV-1001']]);
+    expect(inio.get).not.toHaveBeenCalled();
     expect(JSON.parse(textOf(result))).toStrictEqual({
       paid: true,
       invoice: 'INV-1001',
       transactionType: 'direct_payment',
       amount: 10.5,
       paymentId: PAYMENT_ID,
-      remainingAmount: '89.50',
-      paymentStatus: 'partiallyPaid',
+      note: BALANCE,
     });
-    expect(textOf(result)).not.toContain('IBAN');
-    expect(textOf(result)).not.toContain('customer.example');
   });
 
-  it('reads the invoice back at the encoded by-number path', async () => {
-    const { inio, call } = await setup(impl());
-    await call({ ...ARGS, number: 'INV 1/2' });
-    expect(inio.get.mock.calls[0]?.[0]).toBe('/invoices/by-number/INV%201%2F2');
-  });
-
-  it('reports fullPayment true instead of an amount', async () => {
+  it('adds that less may be booked for a past paidDate', async () => {
     const { call } = await setup(impl());
-    const result = await call({ number: 'INV-1001', transactionType: 'bank', fullPayment: true });
-    expect(JSON.parse(textOf(result))).toStrictEqual({
-      paid: true,
-      invoice: 'INV-1001',
-      transactionType: 'bank',
-      fullPayment: true,
-      paymentId: PAYMENT_ID,
-      remainingAmount: '89.50',
-      paymentStatus: 'partiallyPaid',
-    });
+    const result = await call({ ...ARGS, paidDate: '2026-10-28' });
+    expect(JSON.parse(textOf(result))).toMatchObject({ note: `${BALANCE} ${LOWER}` });
   });
+
+  it('adds it to an unreadable answer for a past paidDate too', async () => {
+    for (const post of [
+      () => Promise.resolve('Success'),
+      () => Promise.reject(new InioApiError(201, 'UPSTREAM_ERROR', 'Unexpected response')),
+    ]) {
+      const { call } = await setup({ post });
+      const result = await call({ ...ARGS, paidDate: '2026-10-28' });
+      expect(result.isError).not.toBe(true);
+      expect(JSON.parse(textOf(result))).toMatchObject({ note: `${NOTE} ${LOWER}` });
+    }
+  });
+
+  it.each(['2026-10-29', '2026-10-30'])(
+    'does not add it for the paidDate %s (today or later, UTC)',
+    async (paidDate) => {
+      const { call } = await setup(impl());
+      expect(JSON.parse(textOf(await call({ ...ARGS, paidDate })))).toMatchObject({
+        note: BALANCE,
+      });
+    },
+  );
 
   it('echoes a breakdown amount', async () => {
     const { call } = await setup(impl());
     const result = await call({ ...ARGS, amount: { capital: 5, fee: 1 } });
     expect(JSON.parse(textOf(result))).toMatchObject({ amount: { capital: 5, fee: 1 } });
-  });
-
-  it('reports success with a read-back note when the read-back fails', async () => {
-    const { call } = await setup({
-      ...impl(),
-      get: () => Promise.reject(new InioApiError(404, 'NOT_FOUND', 'No such invoice', 'c-2')),
-    });
-    const result = await call(ARGS);
-    expect(result.isError).not.toBe(true);
-    expect(JSON.parse(textOf(result))).toStrictEqual({
-      paid: true,
-      invoice: 'INV-1001',
-      transactionType: 'direct_payment',
-      amount: 10.5,
-      paymentId: PAYMENT_ID,
-      readBack: 'Could not read the invoice back: NOT_FOUND: No such invoice (correlationId c-2)',
-    });
-  });
-
-  it('reports success with a read-back note when the invoice payload is unusable', async () => {
-    const { call } = await setup({ ...impl(), get: () => Promise.resolve({ foo: 1 }) });
-    const result = await call(ARGS);
-    expect(result.isError).not.toBe(true);
-    expect(JSON.parse(textOf(result))).toMatchObject({
-      paid: true,
-      readBack:
-        'Could not read the invoice back: UPSTREAM_ERROR: Unexpected invoice payload from the Inio API.',
-    });
   });
 
   it.each([
@@ -541,6 +477,30 @@ describe('create_payment errors', () => {
     expect(textOf(result)).toBe(text);
   });
 
+  it.each([400, 422, 499])(
+    'says the fee may be waived when a past paidDate gets a %i',
+    async (status) => {
+      const { call } = await setup({
+        post: () => Promise.reject(new InioApiError(status, 'REFUSED', 'No', 'c-1')),
+      });
+      const past = await call({ ...ARGS, paidDate: '2026-10-28' });
+      expect(past.isError).toBe(true);
+      expect(textOf(past)).toBe(`REFUSED: No (correlationId c-1)${FEE_HINT}`);
+      expect(textOf(await call({ ...ARGS, paidDate: '2026-10-29' }))).toBe(
+        'REFUSED: No (correlationId c-1)',
+      );
+    },
+  );
+
+  it.each([
+    ['an error before the POST', new Error('No token')],
+    ['a 3xx', new InioApiError(399, 'X', 'No token')],
+    ['a 5xx', new InioApiError(500, 'X', 'No token')],
+  ])('does not say so for %s', async (_l, error) => {
+    const { call } = await setup({ post: () => Promise.reject(error) });
+    expect(textOf(await call({ ...ARGS, paidDate: '2026-10-28' }))).not.toContain(FEE_HINT);
+  });
+
   it('returns field errors', async () => {
     const { call } = await setup({
       ...impl(),
@@ -562,7 +522,7 @@ describe('create_payment errors', () => {
       new InioApiError(
         0,
         'TIMEOUT',
-        'The Inio API did not respond within 30 s. The change may or may not have been applied; check before retrying.',
+        'The Inio API did not respond within 30 s. The change may or may not have been applied; check the current state first.',
       ),
     ],
     [
@@ -570,7 +530,7 @@ describe('create_payment errors', () => {
       new InioApiError(
         500,
         'INTERNAL_ERROR',
-        'Server error The change may or may not have been applied; check before retrying.',
+        'Server error The change may or may not have been applied; check the current state first.',
       ),
     ],
     [
@@ -578,7 +538,7 @@ describe('create_payment errors', () => {
       new InioApiError(
         502,
         'UPSTREAM_ERROR',
-        'Bad gateway The change may or may not have been applied; check before retrying.',
+        'Bad gateway The change may or may not have been applied; check the current state first.',
         'c-8',
       ),
     ],
@@ -587,7 +547,7 @@ describe('create_payment errors', () => {
       new InioApiError(
         503,
         'UNAVAILABLE',
-        'Service unavailable The change may or may not have been applied; check before retrying.',
+        'Service unavailable The change may or may not have been applied; check the current state first.',
       ),
     ],
     [
@@ -595,21 +555,19 @@ describe('create_payment errors', () => {
       new InioApiError(
         0,
         'NETWORK_ERROR',
-        'Could not reach the Inio API. The change may or may not have been applied; check before retrying.',
+        'Could not reach the Inio API. The change may or may not have been applied; check the current state first.',
       ),
     ],
   ])(
-    'keeps %s an error and tells the model to check remainingAmount before any retry',
+    'keeps %s an error and says not to send it again on an unchanged balance',
     async (_l, error) => {
       const { call, inio } = await setup({ ...impl(), post: () => Promise.reject(error) });
       const result = await call(ARGS);
       expect(result.isError).toBe(true);
       const text = textOf(result);
       expect(text.startsWith(`${error.code}: ${error.message}`)).toBe(true);
-      expect(text).toContain('get_invoice');
-      expect(text).toContain('remainingAmount');
+      expectUncertainAdvice(text);
       expect(text.split('may or may not')).toHaveLength(2);
-      expect(text.indexOf('check before retrying.')).toBeLessThan(text.indexOf('get_invoice'));
       expect(inio.post).toHaveBeenCalledTimes(1);
     },
   );
@@ -665,7 +623,6 @@ describe('create_payment through the real client', () => {
     const client = real(fetchImpl);
     const { call } = await setup({
       post: (path, body, options) => client.post(path, body, options),
-      get: () => Promise.reject(new Error('read-back not expected')),
     });
     return call(ARGS);
   };
@@ -726,44 +683,26 @@ describe('create_payment through the real client', () => {
     expect(textOf(result)).toBe('VALIDATION_ERROR: Bad input (correlationId c-9)');
   });
 
-  it('keeps a timeout an error that points at get_invoice remainingAmount', async () => {
+  it('keeps a timeout an error with the advice not to send it again', async () => {
     const f = vi.fn<typeof globalThis.fetch>(() =>
       Promise.reject(new DOMException('timed out', 'TimeoutError')),
     );
     const result = await run(f);
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain('TIMEOUT');
-    expect(textOf(result)).toContain('get_invoice');
-    expect(textOf(result)).toContain('remainingAmount');
+    expectUncertainAdvice(textOf(result));
     expect(f).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('create_payment ceiling (INIO_MAX_PAYMENT_AMOUNT)', () => {
-  const BY_NUMBER = '/invoices/by-number/INV-1001';
-  const full = { number: 'INV-1001', transactionType: 'bank', fullPayment: true };
-  const withRemaining = (remainingAmount: unknown) => ({
-    post: () => Promise.resolve([PAYMENT_ID]),
-    get: () => Promise.resolve({ ...INVOICE, remainingAmount }),
-  });
-
-  it('makes no extra call before the POST when no limit is set', async () => {
-    const { inio, call } = await setup(impl());
-    await call({ ...full });
-    expect(inio.post).toHaveBeenCalledTimes(1);
-    expect(inio.get).toHaveBeenCalledTimes(1);
-    expect(inio.post.mock.invocationCallOrder[0]).toBeLessThan(
-      inio.get.mock.invocationCallOrder[0] ?? 0,
-    );
-  });
-
   it('does not describe a limit when none is set', async () => {
     const { client } = await setup(impl());
     const { tools } = await client.listTools();
     expect(tools[0]?.description ?? '').not.toContain('are rejected');
     expect(tools[0]?.description ?? '').not.toContain('Payments above');
     expect(tools[0]?.description).toBe(
-      'Registers a payment on an invoice, by invoice number (number). This records a new payment each time it is called, so never retry without checking the invoice with get_invoice and comparing remainingAmount. Pass exactly one of amount (more than 0, at most 2 decimals; direct_payment and good_will also accept {capital, fee}) or fullPayment true to pay the whole remaining amount. Nothing is sent to the end customer. This cannot be undone with these tools. Returns the payment id, plus the invoice remaining amount and payment status read back after the payment. ' +
+      'Registers a payment on an invoice, by invoice number (number). This records a new payment each time it is called, so never send the same payment twice: if the outcome is unclear, an unchanged balance is not proof that it failed; wait, check the invoice with get_invoice and then confirm in the Inio back office. amount is required (more than 0, at most 2 decimals; direct_payment and good_will also accept {capital, fee}). To pay an invoice in full, pass the remainingAmount that get_invoice shows. An amount above the remaining balance may be booked as an overpayment, which no tool can undo. A paidDate before the date a reminder fee was added can waive that fee automatically, which cannot be undone: tell the user and get their agreement first. In that case less than the requested amount may be booked. Nothing is sent to the end customer. This cannot be undone with these tools. Returns the payment id. The invoice balance and payment status update in the background, usually within about 10 seconds; read them later with get_invoice. ' +
         REDACTION_NOTE,
     );
   });
@@ -794,15 +733,6 @@ describe('create_payment ceiling (INIO_MAX_PAYMENT_AMOUNT)', () => {
     const res = await call({ ...ARGS, amount: 500 });
     expect(res.isError).not.toBe(true);
     expect(inio.post).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not read the invoice first for an explicit amount', async () => {
-    maxPaymentAmount = 500;
-    const { inio, call } = await setup(impl());
-    await call({ ...ARGS, amount: 400 });
-    expect(inio.post.mock.invocationCallOrder[0]).toBeLessThan(
-      inio.get.mock.invocationCallOrder[0] ?? 0,
-    );
   });
 
   it('rejects a breakdown whose sum is above the limit', async () => {
@@ -846,6 +776,13 @@ describe('create_payment ceiling (INIO_MAX_PAYMENT_AMOUNT)', () => {
     expect(inio.post).toHaveBeenCalledTimes(1);
   });
 
+  it('names the summed amount without floating point noise', async () => {
+    maxPaymentAmount = 0.2;
+    const { call } = await setup(impl());
+    const res = await call({ ...ARGS, amount: { capital: 0.1, fee: 0.2 } });
+    expect(JSON.stringify(res.content)).toContain('The amount 0.3 is above');
+  });
+
   it('rejects one cent above a 0.3 limit', async () => {
     maxPaymentAmount = 0.3;
     const { inio, call } = await setup(impl());
@@ -853,103 +790,4 @@ describe('create_payment ceiling (INIO_MAX_PAYMENT_AMOUNT)', () => {
     expect(res.isError).toBe(true);
     expect(inio.post).not.toHaveBeenCalled();
   });
-
-  it('reads the invoice before the POST for fullPayment', async () => {
-    maxPaymentAmount = 500;
-    const { inio, call } = await setup(withRemaining(450));
-    const res = await call(full);
-    expect(res.isError).not.toBe(true);
-    expect(inio.get.mock.calls[0]).toStrictEqual([BY_NUMBER]);
-    expect(inio.get.mock.invocationCallOrder[0]).toBeLessThan(
-      inio.post.mock.invocationCallOrder[0] ?? 0,
-    );
-  });
-
-  it('allows fullPayment when remainingAmount equals the limit', async () => {
-    maxPaymentAmount = 500;
-    const { inio, call } = await setup(withRemaining(500));
-    const res = await call(full);
-    expect(res.isError).not.toBe(true);
-    expect(inio.post).toHaveBeenCalledTimes(1);
-  });
-
-  it('rejects fullPayment when remainingAmount is above the limit, asking for an explicit amount', async () => {
-    maxPaymentAmount = 500;
-    const { inio, call } = await setup(withRemaining(500.01));
-    const res = await call(full);
-    expect(res.isError).toBe(true);
-    const text = textOf(res);
-    expect(text).toContain('500.01');
-    expect(text).toContain('INIO_MAX_PAYMENT_AMOUNT');
-    expect(text).toContain('pass an explicit amount of at most 500');
-    expect(inio.post).not.toHaveBeenCalled();
-  });
-
-  it('rejects fullPayment when the invoice cannot be read', async () => {
-    maxPaymentAmount = 500;
-    const { inio, call } = await setup({
-      post: () => Promise.resolve([PAYMENT_ID]),
-      get: () => Promise.reject(new Error('boom')),
-    });
-    const res = await call(full);
-    expect(res.isError).toBe(true);
-    expect(inio.post).not.toHaveBeenCalled();
-  });
-
-  it('includes the underlying error text when the invoice cannot be read', async () => {
-    maxPaymentAmount = 500;
-    const { inio, call } = await setup({
-      post: () => Promise.resolve([PAYMENT_ID]),
-      get: () => Promise.reject(new InioApiError(404, 'NOT_FOUND', 'No such invoice', 'c-2')),
-    });
-    const res = await call(full);
-    expect(res.isError).toBe(true);
-    expect(textOf(res)).toContain('No such invoice');
-    expect(textOf(res)).toContain('Could not read the invoice');
-    expect(textOf(res)).toContain('Nothing was recorded');
-    expect(inio.post).not.toHaveBeenCalled();
-  });
-
-  it.each([['450.00'], ['500.00'], ['100.50']])(
-    'proceeds for fullPayment when remainingAmount is the numeric string %j',
-    async (remaining) => {
-      maxPaymentAmount = 500;
-      const { inio, call } = await setup(withRemaining(remaining));
-      const res = await call(full);
-      expect(res.isError).not.toBe(true);
-      expect(inio.post).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  it('accepts a plain numeric string without decimals', async () => {
-    maxPaymentAmount = 500;
-    const { inio, call } = await setup(withRemaining('450'));
-    const res = await call(full);
-    expect(res.isError).not.toBe(true);
-    expect(inio.post).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([['450abc'], ['abc450'], [[450]], [{}]])(
-    'refuses fullPayment when remainingAmount is the malformed value %j',
-    async (remaining) => {
-      maxPaymentAmount = 500;
-      const { inio, call } = await setup(withRemaining(remaining));
-      const res = await call(full);
-      expect(res.isError).toBe(true);
-      expect(textOf(res)).toContain('INIO_MAX_PAYMENT_AMOUNT');
-      expect(textOf(res)).toContain('Nothing was recorded.');
-      expect(inio.post).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each([['500.01'], ['abc'], [''], [null], [undefined]])(
-    'rejects fullPayment when remainingAmount is %j',
-    async (remaining) => {
-      maxPaymentAmount = 500;
-      const { inio, call } = await setup(withRemaining(remaining));
-      const res = await call(full);
-      expect(res.isError).toBe(true);
-      expect(inio.post).not.toHaveBeenCalled();
-    },
-  );
 });

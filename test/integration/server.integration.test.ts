@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainers';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { present } from '../../src/tools/result.ts';
+import { BALANCE_NOTE, present } from '../../src/tools/result.ts';
 import {
   CONFLICT_CUSTOMER_ID,
   CONFLICT_MESSAGE,
@@ -380,7 +380,7 @@ describe('built server over stdio with real Keycloak and fake Inio API', () => {
     ]);
   });
 
-  it('get_invoice_retry_attempts maps the misspelled count and drops totalItems', async () => {
+  it('get_invoice_retry_attempts maps the counts and drops totalItems', async () => {
     const before = api.requests.length;
     const { call } = await spawnServer();
     const result = await call({ number: String(invoice.invoiceNo) }, 'get_invoice_retry_attempts');
@@ -600,7 +600,11 @@ describe('built server over stdio with real Keycloak and fake Inio API', () => {
         {
           method: 'POST',
           url: `/v1/invoices/by-number/${encodeURIComponent(NO)}/update-due-date`,
-          body: JSON.stringify({ dueDate: '2026-12-15', updateReason: 'Customer request' }),
+          body: JSON.stringify({
+            dueDate: '2026-12-15',
+            updateReason: 'Customer request',
+            userRealName: 'inio-mcp',
+          }),
           userRealName: 'inio-mcp',
         },
         {
@@ -638,6 +642,7 @@ describe('built server over stdio with real Keycloak and fake Inio API', () => {
           body: JSON.stringify({
             metadata: { invoicing1StopUntilDate: '2027-03-01' },
             escalationStopReason: 'Dispute',
+            userRealName: 'inio-mcp',
           }),
           userRealName: 'inio-mcp',
         },
@@ -825,7 +830,7 @@ describe('built server over stdio with real Keycloak and fake Inio API', () => {
       ]);
     });
 
-    it('match_credit_invoice posts by id, reads back, and reports the result', async () => {
+    it('match_credit_invoice posts by id only and reports the result', async () => {
       const before = api.requests.length;
       const { call } = await spawnServer(WRITES);
       const result = await call(
@@ -841,8 +846,7 @@ describe('built server over stdio with real Keycloak and fake Inio API', () => {
             creditInvoiceNo: CREDIT_INVOICE_NO,
             amount: -25.5,
             creditInvoiceId: CREDIT_INVOICE_ID,
-            remainingAmount: invoice.remainingAmount,
-            paymentStatus: invoice.paymentStatus,
+            note: BALANCE_NOTE,
           },
           false,
         ),
@@ -854,7 +858,6 @@ describe('built server over stdio with real Keycloak and fake Inio API', () => {
           body: JSON.stringify({ creditInvoiceNo: CREDIT_INVOICE_NO, amount: -25.5 }),
           userRealName: 'inio-mcp',
         },
-        { method: 'GET', url: `/v1/invoices/${INVOICE_ID}`, body: '', userRealName: undefined },
       ]);
     });
 
@@ -871,13 +874,12 @@ describe('built server over stdio with real Keycloak and fake Inio API', () => {
           method: 'POST',
           url: `/v1/invoices/by-number/${encodeURIComponent(NO)}/match-credit-invoice`,
         },
-        { method: 'GET', url: `/v1/invoices/by-number/${encodeURIComponent(NO)}` },
       ]);
     });
 
     const TEST_TOKEN_CLIENT_ID = '00000000-0000-4000-8000-00000000c11e';
 
-    it('create_payment posts a partial payment with the token clientId and reads back', async () => {
+    it('create_payment posts a partial payment with the token clientId and no read-back', async () => {
       const before = api.requests.length;
       const { call } = await spawnServer(WRITES);
       const result = await call(
@@ -895,35 +897,15 @@ describe('built server over stdio with real Keycloak and fake Inio API', () => {
           amount: 10.5,
         },
       ]);
-      expect(rest).toEqual([
-        {
-          method: 'GET',
-          url: `/v1/invoices/by-number/${encodeURIComponent(NO)}`,
-          body: '',
-          userRealName: undefined,
-        },
-      ]);
-      expect(JSON.parse(result.text)).toMatchObject({
+      expect(rest).toEqual([]);
+      expect(JSON.parse(result.text)).toEqual({
         paid: true,
+        invoice: NO,
+        transactionType: 'direct_payment',
+        amount: 10.5,
         paymentId: PAYMENT_ID,
-        remainingAmount: invoice.remainingAmount,
-        paymentStatus: invoice.paymentStatus,
+        note: BALANCE_NOTE,
       });
-    });
-
-    it('create_payment with fullPayment sends no amount key', async () => {
-      const before = api.requests.length;
-      const { call } = await spawnServer(WRITES);
-      const result = await call(
-        { number: NO, transactionType: 'direct_payment', fullPayment: true },
-        'create_payment',
-      );
-      expect(result.isError).toBe(false);
-      const [post] = sent(before);
-      expect(post).toMatchObject({ method: 'POST', url: '/v1/payments', userRealName: 'inio-mcp' });
-      expect(JSON.parse(post?.body ?? '')).toEqual([
-        { clientId: TEST_TOKEN_CLIENT_ID, invoiceNo: NO, transactionType: 'direct_payment' },
-      ]);
     });
 
     const NEW_CUSTOMER = {

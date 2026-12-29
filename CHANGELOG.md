@@ -4,6 +4,35 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** `create_payment` no longer accepts `fullPayment`; `amount` is now required. The Inio API refused every payment without an amount. To pay an invoice in full, pass the `remainingAmount` that `get_invoice` shows.
+- **Breaking:** `create_payment` no longer accepts `confirmFeeAutoRemoval`. It had no effect: Inio can waive the reminder fee whatever its value.
+- **Breaking:** `create_payment` and `match_credit_invoice` no longer return `remainingAmount` and `paymentStatus`. Inio updates them in the background, so the values were usually the old ones. The result has a note to read them later with `get_invoice`.
+
+### Fixed
+
+- After a timeout or server error, `create_payment` and `match_credit_invoice` say that the payment or match may have been recorded, that an unchanged balance is not proof, and not to send it again. `create_payment` used to suggest comparing the balance, which could lead to a duplicate payment.
+- The docs no longer say that every write is recorded as `inio-mcp` (payments, stage resets and credit invoices are not) or that the log never names a person (it does with OAuth sign-in).
+- `get_invoice_retry_attempts` works with the corrected `successfulAttemptsCount` key in the API answer. It returned `UPSTREAM_ERROR` there before. The old spelling is still read.
+- `get_customer` says what it returns: the service line id and name, and the pause from the customer's own pauses (service-line pauses are not included).
+- `update_customer` no longer accepts `null` for `languageCode`; the API cannot clear it.
+- Customer and invoice numbers containing `/` are rejected with a message that points to the id, because the API cannot look them up by number. `create_customer` and `create_payment` still accept them.
+- Due-date and stop-until changes are recorded as `inio-mcp` in Inio's audit fields.
+
+### Changed
+
+- `create_credit_invoice` no longer offers `sms` as `distributionMethod`; credit invoices can be sent by email, paper or EDI.
+- `update_invoice_stop_until_dates` no longer offers `collection1` to `collection5`; those dates have no effect in Inio.
+- `create_payment`, `create_credit_invoice` and `match_credit_invoice` warn that a `paidDate` before a reminder fee was added can waive that fee, which cannot be undone, so the user must agree first. For a past `paidDate`, `create_payment` also says that less than the requested amount may have been booked, or, when the payment is refused, that the fee may already have been waived.
+- `create_payment` warns that an amount above the remaining balance may be booked as an overpayment, which no tool can undo.
+- `update_customer_pause` says that a new `startAt` must be tomorrow or later (UTC).
+
+### Security
+
+- The delivery recipient (`to`) in the invoice history is redacted for consumers and unknown customer types. For SMS and paper it holds a phone number or a postal address, which `get_invoice` returned in clear. `message` and `einvFallback` are redacted too, because they may hold text about a person.
+- `firstName`, `lastName` and `dateOfBirth` are redacted for consumers and unknown customer types, also in per-field error messages.
+
 ## [0.7.1] - 2026-12-10
 
 ### Fixed

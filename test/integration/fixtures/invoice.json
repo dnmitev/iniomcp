@@ -3,6 +3,7 @@
   "customerId": "00000000-0000-4000-8000-000000000002",
   "bankAccountId": "00000000-0000-4000-8000-000000000003",
   "type": "invoice",
+  "kind": "standard",
   "invoiceNo": "INV-1001",
   "pdfURL": "https://api.example/v1/files/invoice-1001.pdf",
   "digitalInvoiceURL": "https://invoice.example/view/00000000-0000-4000-8000-000000000999?c=example",
@@ -16,6 +17,12 @@
   "city": "Stockholm",
   "zipCode": "111 22",
   "addressLine1": "Example Street 1",
+  "invoiceAddress": {
+    "countryCode": "SE",
+    "city": "Stockholm",
+    "zipCode": "111 22",
+    "addressLine1": "Example Street 1"
+  },
   "shippingAddress": null,
   "remainingToBePaid": null,
   "mobilePhoneNo": "+46700000000",
@@ -27,6 +34,8 @@
   "stage": "Invoiced",
   "paymentStatus": "unpaid",
   "metadata": {
+    "creditInvoiceOriginalDescription": "Consulting services",
+    "roundingAdjustment": 0,
     "vatCurrency": "SEK",
     "prevEscalation": "prevEscalation-example",
     "vatAmountLocal": 100,
@@ -201,16 +210,62 @@
       "id": "00000000-0000-4000-8000-000000000004",
       "amount": null,
       "type": "invoice",
+      "kind": "standard",
       "date": "2026-10-01T00:00:00.000Z",
       "messageData": {
         "to": ["billing@customer.example"],
         "from": "noreply@sender.example",
         "type": "invoice",
+        "kind": "standard",
         "pdfUrl": "https://api.example/v1/files/invoice-1001.pdf",
         "dueDate": "2026-10-01T00:00:00.000Z",
         "subject": "Invoice INV-1001",
         "snapshotStatus": "snapshotStatus-example",
         "distributionChannel": "distributionChannel-example"
+      },
+      "currency": "SEK",
+      "createdAt": "2026-10-01T00:00:00.000Z",
+      "updatedAt": "2026-10-01T00:00:00.000Z",
+      "deletedAt": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000008",
+      "amount": null,
+      "type": "invoice",
+      "kind": "standard",
+      "date": "2026-10-01T00:00:00.000Z",
+      "messageData": {
+        "to": "+46700000000",
+        "from": "noreply@sender.example",
+        "type": "invoice",
+        "kind": "standard",
+        "pdfUrl": "https://api.example/v1/files/invoice-1001.pdf",
+        "dueDate": "2026-10-01T00:00:00.000Z",
+        "subject": "Invoice INV-1001",
+        "snapshotStatus": "snapshotStatus-example",
+        "distributionChannel": "sms"
+      },
+      "currency": "SEK",
+      "createdAt": "2026-10-01T00:00:00.000Z",
+      "updatedAt": "2026-10-01T00:00:00.000Z",
+      "deletedAt": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000009",
+      "amount": null,
+      "type": "invoice",
+      "kind": "standard",
+      "date": "2026-10-01T00:00:00.000Z",
+      "messageData": {
+        "to": "Example Street 1, Stockholm, 111 22, SE",
+        "from": "noreply@sender.example",
+        "type": "invoice",
+        "kind": "standard",
+        "pdfUrl": "https://api.example/v1/files/invoice-1001.pdf",
+        "dueDate": "2026-10-01T00:00:00.000Z",
+        "subject": "Invoice INV-1001",
+        "snapshotStatus": "snapshotStatus-example",
+        "distributionChannel": "paper"
       },
       "currency": "SEK",
       "createdAt": "2026-10-01T00:00:00.000Z",
@@ -243,6 +298,16 @@
       "metadata": {
         "calc": {
           "calcStrategyName": "calcStrategyName-example"
+        },
+        "extraFields": {
+          "interestChargeId": "00000000-0000-4000-8000-000000000007",
+          "chargeDate": "2026-10-01",
+          "originalInvoiceNo": "INV-1000",
+          "originalInvoiceDate": "2026-08-01",
+          "originalDueDate": "2026-08-31",
+          "paymentDate": "2026-09-15",
+          "daysLate": 15,
+          "principalAmount": "100.00"
         }
       },
       "calcInput": {

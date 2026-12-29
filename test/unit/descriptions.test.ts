@@ -131,12 +131,22 @@ describe('REDACTION_NOTE text', () => {
     expect(REDACTION_NOTE.toLowerCase()).toContain('unknown');
   });
 
-  it.each(['customer name', 'city', 'email', 'phone', 'address lines', 'zip', 'ssn', 'iban'])(
-    'lists %s among the consumer fields',
-    (term) => {
-      expect(REDACTION_NOTE.toLowerCase()).toContain(term);
-    },
-  );
+  it.each([
+    'customer name',
+    'first and last name',
+    'date of birth',
+    'delivery recipient',
+    'message text',
+    'city',
+    'email',
+    'phone',
+    'address lines',
+    'zip',
+    'ssn',
+    'iban',
+  ])('lists %s among the consumer fields', (term) => {
+    expect(REDACTION_NOTE.toLowerCase()).toContain(term);
+  });
 
   it('says invoices returned by write tools use consumer rules', () => {
     expect(REDACTION_NOTE).toContain('write tools');

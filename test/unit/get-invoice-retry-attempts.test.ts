@@ -13,7 +13,7 @@ const PAYLOAD = {
   ],
   totalItems: 2,
   failedPaymentCount: 2,
-  successfullAtemptsCount: 1,
+  successfulAttemptsCount: 1,
   directDebitEligible: true,
 };
 
@@ -98,8 +98,8 @@ describe('get_invoice_retry_attempts routing', () => {
 
   it('fetches by encoded number with the given limit', async () => {
     const { inio, call } = await setup(okPayload);
-    await call({ number: 'INV 1/2', limit: 3 });
-    expect(inio.get).toHaveBeenCalledWith('/invoices/by-number/INV%201%2F2/retry-attempts', {
+    await call({ number: 'INV 1?2', limit: 3 });
+    expect(inio.get).toHaveBeenCalledWith('/invoices/by-number/INV%201%3F2/retry-attempts', {
       query: { limit: 3 },
     });
   });
@@ -148,7 +148,7 @@ describe('get_invoice_retry_attempts input validation', () => {
 });
 
 describe('get_invoice_retry_attempts output', () => {
-  it('maps the API payload, renames the misspelled count and drops totalItems', async () => {
+  it('maps the API payload and drops totalItems', async () => {
     const { call } = await setup(okPayload);
     const result = await call({ id: ID });
     expect(result.isError).not.toBe(true);
@@ -161,7 +161,20 @@ describe('get_invoice_retry_attempts output', () => {
       }),
     );
     expect(textOf(result)).not.toContain('totalItems');
-    expect(textOf(result)).not.toContain('successfullAtemptsCount');
+  });
+
+  it('reads the older successfullAtemptsCount spelling, and prefers the current one', async () => {
+    const { successfulAttemptsCount: _, ...rest } = PAYLOAD;
+    const older = { ...rest, successfullAtemptsCount: 4 };
+    const countOf = async (payload: unknown) => {
+      const { call } = await setup(() => Promise.resolve(payload));
+      const text = textOf(await call({ id: ID }));
+      expect(text).not.toContain('successfullAtemptsCount');
+      return JSON.parse(text).successfulAttemptsCount;
+    };
+    expect(await countOf(older)).toBe(4);
+    expect(await countOf({ ...older, successfulAttemptsCount: 0 })).toBe(0);
+    expect(await countOf(rest)).toBeUndefined();
   });
 
   it('keeps an empty attempts list and zero or false values for an ineligible invoice', async () => {
@@ -170,7 +183,7 @@ describe('get_invoice_retry_attempts output', () => {
         data: [],
         totalItems: 0,
         failedPaymentCount: 0,
-        successfullAtemptsCount: 0,
+        successfulAttemptsCount: 0,
         directDebitEligible: false,
       }),
     );

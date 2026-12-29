@@ -929,7 +929,7 @@ describe('createInioClient request timeout', () => {
 });
 
 describe('createInioClient writes', () => {
-  const UNCERTAIN = 'The change may or may not have been applied; check before retrying.';
+  const UNCERTAIN = 'The change may or may not have been applied; check the current state first.';
   const BODY = { reason: 'BODY-SECRET-77', nested: { n: 1 } };
 
   function build(responses: Array<Response | Error>, timeoutMs?: number) {
@@ -1067,7 +1067,7 @@ describe('createInioClient writes', () => {
       expect(err.status).toBe(0);
       expect(err.code).toBe('NETWORK_ERROR');
       expect(err.message).toBe(
-        'Cannot reach the Inio API (INIO_URL). The change may or may not have been applied; check before retrying.',
+        'Cannot reach the Inio API (INIO_URL). The change may or may not have been applied; check the current state first.',
       );
     });
 
@@ -1081,7 +1081,7 @@ describe('createInioClient writes', () => {
       expect(err.status).toBe(status);
       expect(err.code).toBe('UPSTREAM_ERROR');
       expect(err.message).toBe(
-        `Unexpected response from the Inio API (HTTP ${status}). The change may or may not have been applied; check before retrying.`,
+        `Unexpected response from the Inio API (HTTP ${status}). The change may or may not have been applied; check the current state first.`,
       );
     });
 
@@ -1184,7 +1184,7 @@ describe('createInioClient writes', () => {
       expect(err.status).toBe(0);
       expect(err.code).toBe('TIMEOUT');
       expect(err.message).toBe(
-        'The Inio API did not respond within 1 s. The change may or may not have been applied; check before retrying.',
+        'The Inio API did not respond within 1 s. The change may or may not have been applied; check the current state first.',
       );
     });
 
@@ -1195,7 +1195,7 @@ describe('createInioClient writes', () => {
       const { client } = build([new DOMException('timeout', 'TimeoutError')], timeoutMs);
       const err = await apiErrorOf(pick(client)('/x', BODY));
       expect(err.message).toBe(
-        `The Inio API did not respond within ${seconds} s. The change may or may not have been applied; check before retrying.`,
+        `The Inio API did not respond within ${seconds} s. The change may or may not have been applied; check the current state first.`,
       );
     });
 

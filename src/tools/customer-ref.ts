@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { pathSegment } from '../inio-client.ts';
 
 // Same rules get_customer applies before lookup: no control characters, and not a dot
-// segment. pathSegment rejects "." and "..", so a number accepted here can be fetched later.
-const customerNumber = z
+// segment (pathSegment rejects "." and "..").
+export const customerNumber = z
   .string()
   .min(1)
   .max(50)
@@ -13,7 +13,14 @@ const customerNumber = z
 /** id/number fields to spread into a customer tool's input schema; pair with exactlyOneRef. */
 export const CustomerRef = {
   id: z.uuid().optional().describe('Customer UUID'),
-  number: customerNumber.optional().describe('Business customer number, e.g. C-1001'),
+  // The by-number routes do not match a "/", even when it is percent-encoded.
+  number: customerNumber
+    .refine((value) => !value.includes('/'), {
+      message:
+        'Customer numbers containing "/" cannot be used here; pass the customer id from list_customers instead (list without the customerNo filter)',
+    })
+    .optional()
+    .describe('Business customer number, e.g. C-1001'),
 };
 
 /** /customers/<id> or /customers/by-number/<number>, each segment encoded. */

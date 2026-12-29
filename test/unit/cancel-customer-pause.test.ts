@@ -131,7 +131,7 @@ describe('cancel_customer_pause output and errors', () => {
 
   it('returns the uncertain-outcome timeout text verbatim', async () => {
     const message =
-      'The Inio API did not respond within 30 s. The change may or may not have been applied; check before retrying.';
+      'The Inio API did not respond within 30 s. The change may or may not have been applied; check the current state first.';
     const { call } = await setup({
       post: () => Promise.reject(new InioApiError(0, 'TIMEOUT', message)),
     });

@@ -25,7 +25,6 @@ const INVOICE = {
 };
 const POST_PATH = `/invoices/${ID}/update-stop-until-dates`;
 const INVOICING = ['invoicing1', 'invoicing2', 'invoicing3', 'invoicing4'];
-const COLLECTION = ['collection1', 'collection2', 'collection3', 'collection4', 'collection5'];
 
 const { setup, close } = makeHarness(
   registerUpdateInvoiceStopUntilDates,
@@ -52,12 +51,12 @@ describe('update_invoice_stop_until_dates registration', () => {
     expect(tools[0]?.annotations).toMatchObject(WRITE_ANNOTATIONS);
   });
 
-  it('advertises a strict schema with id, number, reason and the nine step dates', async () => {
+  it('advertises a strict schema with id, number, reason and the four step dates', async () => {
     const { client } = await setup(impl());
     const { tools } = await client.listTools();
     const schema = tools[0]?.inputSchema;
     expect(Object.keys(schema?.properties ?? {}).sort()).toEqual(
-      ['id', 'number', 'reason', ...INVOICING, ...COLLECTION].sort(),
+      ['id', 'number', 'reason', ...INVOICING].sort(),
     );
     expect([...(schema?.required ?? [])]).toEqual(['reason']);
     expect(schema).toMatchObject({
@@ -70,11 +69,12 @@ describe('update_invoice_stop_until_dates registration', () => {
 describe('update_invoice_stop_until_dates request', () => {
   it('posts only the provided steps in metadata with the reason, then reads back by id', async () => {
     const { inio, call } = await setup(impl());
-    await call({ id: ID, reason: 'Dispute', invoicing1: '2026-12-01', collection2: '2027-01-10' });
+    await call({ id: ID, reason: 'Dispute', invoicing1: '2026-12-01', invoicing4: '2027-01-10' });
     expect(inio.post).toHaveBeenCalledTimes(1);
     expect(inio.post).toHaveBeenCalledWith(POST_PATH, {
-      metadata: { invoicing1StopUntilDate: '2026-12-01', collection2StopUntilDate: '2027-01-10' },
+      metadata: { invoicing1StopUntilDate: '2026-12-01', invoicing4StopUntilDate: '2027-01-10' },
       escalationStopReason: 'Dispute',
+      userRealName: 'inio-mcp',
     });
     expect(inio.get).toHaveBeenCalledTimes(1);
     expect(inio.get).toHaveBeenCalledWith(`/invoices/${ID}`);
@@ -86,6 +86,7 @@ describe('update_invoice_stop_until_dates request', () => {
     expect(inio.post.mock.calls[0]?.[1]).toStrictEqual({
       metadata: { invoicing2StopUntilDate: '2026-12-01' },
       escalationStopReason: 'Dispute',
+      userRealName: 'inio-mcp',
     });
   });
 
@@ -95,26 +96,32 @@ describe('update_invoice_stop_until_dates request', () => {
     expect(inio.post).toHaveBeenCalledWith(POST_PATH, {
       metadata: { invoicing3StopUntilDate: null },
       escalationStopReason: 'Resolved',
+      userRealName: 'inio-mcp',
     });
   });
 
-  it.each([...INVOICING, ...COLLECTION])('maps %s to <step>StopUntilDate', async (step) => {
+  it.each(INVOICING)('maps %s to <step>StopUntilDate', async (step) => {
     const { inio, call } = await setup(impl());
     await call({ id: ID, reason: 'r', [step]: '2026-12-01' });
     expect(inio.post).toHaveBeenCalledWith(POST_PATH, {
       metadata: { [`${step}StopUntilDate`]: '2026-12-01' },
       escalationStopReason: 'r',
+      userRealName: 'inio-mcp',
     });
   });
 
   it('posts to the encoded by-number path and reads back by number', async () => {
     const { inio, call } = await setup(impl());
-    await call({ number: 'INV 1/2', reason: 'r', invoicing1: '2026-12-01' });
+    await call({ number: 'INV 1?2', reason: 'r', invoicing1: '2026-12-01' });
     expect(inio.post).toHaveBeenCalledWith(
-      '/invoices/by-number/INV%201%2F2/update-stop-until-dates',
-      { metadata: { invoicing1StopUntilDate: '2026-12-01' }, escalationStopReason: 'r' },
+      '/invoices/by-number/INV%201%3F2/update-stop-until-dates',
+      {
+        metadata: { invoicing1StopUntilDate: '2026-12-01' },
+        escalationStopReason: 'r',
+        userRealName: 'inio-mcp',
+      },
     );
-    expect(inio.get).toHaveBeenCalledWith('/invoices/by-number/INV%201%2F2');
+    expect(inio.get).toHaveBeenCalledWith('/invoices/by-number/INV%201%3F2');
   });
 
   it('writes before it reads back', async () => {
@@ -173,7 +180,7 @@ describe('update_invoice_stop_until_dates input validation', () => {
     ['an empty reason', { ...ok, reason: '' }, 'reason'],
     ['a reason over 255 characters', { ...ok, reason: 'x'.repeat(256) }, 'reason'],
     ['an unknown step', { ...ok, invoicing5: '2026-12-01' }, 'Unrecognized key: "invoicing5"'],
-    ['collection6', { ...ok, collection6: '2026-12-01' }, 'Unrecognized key: "collection6"'],
+    ['collection1', { ...ok, collection1: '2026-12-01' }, 'Unrecognized key: "collection1"'],
     ['a raw metadata key', { ...ok, invoicing2StopUntilDate: '2026-12-01' }, 'Unrecognized key'],
     ['an unknown key', { ...ok, foo: 1 }, 'Unrecognized key: "foo"'],
   ])('rejects %s without calling the API', async (_label, args, fragment) => {
@@ -188,15 +195,15 @@ describe('update_invoice_stop_until_dates input validation', () => {
 
   it.each(BAD_DATES)('rejects the date %j', async (date) => {
     const { inio, call } = await setup(impl());
-    const result = await call({ id: ID, reason: 'r', collection1: date });
+    const result = await call({ id: ID, reason: 'r', invoicing4: date });
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain('collection1');
+    expect(textOf(result)).toContain('invoicing4');
     expect(inio.post).not.toHaveBeenCalled();
   });
 
   it('accepts a request that only clears dates', async () => {
     const { call } = await setup(impl());
-    expect((await call({ id: ID, reason: 'r', collection1: null })).isError).not.toBe(true);
+    expect((await call({ id: ID, reason: 'r', invoicing4: null })).isError).not.toBe(true);
   });
 });
 
@@ -214,11 +221,10 @@ describe('update_invoice_stop_until_dates output', () => {
       invoiceNo: 'INV-1001',
       stopUntilDates: {
         invoicing1StopUntilDate: '2026-12-01',
-        collection1StopUntilDate: '2027-01-10',
       },
     });
     const text = textOf(result);
-    for (const leak of ['IBAN', 'vatCurrency', 'lastEscalationDate']) {
+    for (const leak of ['IBAN', 'vatCurrency', 'lastEscalationDate', 'collection1']) {
       expect(text).not.toContain(leak);
     }
   });
@@ -372,7 +378,7 @@ describe('update_invoice_stop_until_dates errors', () => {
 
   it('returns the uncertain-outcome timeout text verbatim', async () => {
     const message =
-      'The Inio API did not respond within 30 s. The change may or may not have been applied; check before retrying.';
+      'The Inio API did not respond within 30 s. The change may or may not have been applied; check the current state first.';
     const { call } = await setup({
       post: () => Promise.reject(new InioApiError(0, 'TIMEOUT', message)),
     });
