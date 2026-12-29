@@ -4,7 +4,7 @@
   "serviceLineId": "00000000-0000-4000-8000-000000000011",
   "customerName": "Example Customer AB",
   "SSN": null,
-  "languageCode": "sv",
+  "languageCode": "SV",
   "distributionEmailAddress": "billing@customer.example",
   "distributionEmailAddress2": null,
   "distributionEmailAddress3": null,
@@ -18,7 +18,7 @@
     "countryCode": "SE",
     "addressLine1": "Example Street 1"
   },
-  "customerTerritory": "territory-example",
+  "customerTerritory": "SE",
   "shippingAddress": null,
   "orgNr": "000000-0000",
   "orgNo": "000000-0000",
@@ -28,8 +28,7 @@
   "dateOfBirth": null,
   "vatNo": "SE000000000001",
   "metadata": {
-    "invoicing3StopUntilDate": null,
-    "note": "metadata-example"
+    "invoicing3StopUntilDate": null
   },
   "glnNumber": "0000000000000",
   "glnNo": "0000000000000",
