@@ -1,4 +1,4 @@
-// Release workflow only: can the live tests sign in? Writes `signed_in` to GITHUB_OUTPUT.
+// For the release and live workflows: can the live tests sign in? Writes `signed_in` to GITHUB_OUTPUT.
 // Failing to get a token is a warning, not an error: credentials must never block a release.
 import { appendFileSync } from 'node:fs';
 import { createTokenProvider } from '../src/auth.ts';
