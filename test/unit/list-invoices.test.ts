@@ -200,7 +200,7 @@ describe('list_invoices query', () => {
     });
   });
 
-  it('sends a single status value twice to avoid the upstream 500', async () => {
+  it('sends a single status value twice for older API builds that reject a single value', async () => {
     const { inio, call } = await setup(okList);
     await call({ status: ['open'] });
     expect(inio.get).toHaveBeenCalledWith('/invoices', {

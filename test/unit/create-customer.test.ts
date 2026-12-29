@@ -576,7 +576,7 @@ describe('create_customer errors', () => {
       new InioApiError(
         0,
         'TIMEOUT',
-        'The Inio API did not respond within 30 s. The change may or may not have been applied; check before retrying.',
+        'The Inio API did not respond within 30 s. The change may or may not have been applied; check the current state first.',
       ),
     ],
     [
@@ -584,7 +584,7 @@ describe('create_customer errors', () => {
       new InioApiError(
         500,
         'INTERNAL_ERROR',
-        'Server error The change may or may not have been applied; check before retrying.',
+        'Server error The change may or may not have been applied; check the current state first.',
       ),
     ],
     [
@@ -592,7 +592,7 @@ describe('create_customer errors', () => {
       new InioApiError(
         502,
         'UPSTREAM_ERROR',
-        'Bad gateway The change may or may not have been applied; check before retrying.',
+        'Bad gateway The change may or may not have been applied; check the current state first.',
         'c-8',
       ),
     ],
@@ -601,7 +601,7 @@ describe('create_customer errors', () => {
       new InioApiError(
         503,
         'UNAVAILABLE',
-        'Service unavailable The change may or may not have been applied; check before retrying.',
+        'Service unavailable The change may or may not have been applied; check the current state first.',
       ),
     ],
     [
@@ -609,7 +609,7 @@ describe('create_customer errors', () => {
       new InioApiError(
         0,
         'NETWORK_ERROR',
-        'Could not reach the Inio API. The change may or may not have been applied; check before retrying.',
+        'Could not reach the Inio API. The change may or may not have been applied; check the current state first.',
       ),
     ],
   ])(
@@ -623,7 +623,9 @@ describe('create_customer errors', () => {
       expect(text).toContain('get_customer');
       expect(text).toContain('C-1001');
       expect(text.split('may or may not')).toHaveLength(2);
-      expect(text.indexOf('check before retrying.')).toBeLessThan(text.indexOf('get_customer'));
+      expect(text.indexOf('check the current state first.')).toBeLessThan(
+        text.indexOf('get_customer'),
+      );
       expect(inio.post).toHaveBeenCalledTimes(1);
     },
   );

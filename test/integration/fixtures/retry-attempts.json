@@ -8,6 +8,6 @@
   ],
   "totalItems": 1,
   "failedPaymentCount": 1,
-  "successfullAtemptsCount": 2,
+  "successfulAttemptsCount": 2,
   "directDebitEligible": true
 }

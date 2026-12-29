@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { InioApiError, type InioClient } from '../inio-client.ts';
+import { AUDIT_NAME, InioApiError, type InioClient } from '../inio-client.ts';
 import { noopLogger, type Logger } from '../logger.ts';
 import { REDACTION_NOTE } from '../redact.ts';
 import { InvoiceRef, invoicePath, readBackInvoice } from './invoice-ref.ts';
@@ -22,17 +22,8 @@ type Deps = {
   toolLog?: ToolLogOptions;
 };
 
-const STEPS = [
-  'invoicing1',
-  'invoicing2',
-  'invoicing3',
-  'invoicing4',
-  'collection1',
-  'collection2',
-  'collection3',
-  'collection4',
-  'collection5',
-] as const;
+// The API also accepts collection1-5, but those stages are not supported and their dates have no effect.
+const STEPS = ['invoicing1', 'invoicing2', 'invoicing3', 'invoicing4'] as const;
 
 const stepDate = (step: string) =>
   IsoDate.nullable()
@@ -47,18 +38,13 @@ const Input = z
     invoicing2: stepDate('invoicing2'),
     invoicing3: stepDate('invoicing3'),
     invoicing4: stepDate('invoicing4'),
-    collection1: stepDate('collection1'),
-    collection2: stepDate('collection2'),
-    collection3: stepDate('collection3'),
-    collection4: stepDate('collection4'),
-    collection5: stepDate('collection5'),
   })
   .refine(exactlyOneRef, EXACTLY_ONE_REF)
   .refine((a) => STEPS.some((step) => a[step] !== undefined), {
     message: 'Provide at least one stop-until date.',
   });
 
-// Keeps the invoice number and the nine stop-until dates; the rest of the invoice is dropped.
+// Keeps the invoice number and the four stop-until dates; the rest of the invoice is dropped.
 const Invoice = z
   .object({ invoiceNo: z.string(), metadata: z.record(z.string(), z.unknown()).optional() })
   .transform(({ invoiceNo, metadata = {} }) => ({
@@ -77,7 +63,7 @@ export function registerUpdateInvoiceStopUntilDates(
     {
       title: 'Update invoice stop-until dates',
       description:
-        'Set or clear (null) the dates until which reminders (invoicing1-4) and debt-collection steps (collection1-5) are held back for an invoice, by UUID (id) or invoice number (number); pass exactly one. Needs the stop-until feature enabled for the tenant. Dates must be in the future and on or after the due date; steps that have already passed are ignored. The invoice must be open or paused, unpaid and not in debt collection. Returns whether it was updated, plus the invoice number and stop-until dates read back after the change. Clearing a date lets held-back steps run on their next schedule. ' +
+        'Set or clear (null) the dates until which reminders (invoicing1-3) and the transfer to debt collection (invoicing4) are held back for an invoice, by UUID (id) or invoice number (number); pass exactly one. Needs the stop-until feature enabled for the tenant. Dates must be in the future and on or after the due date; steps that have already passed are ignored. The invoice must be open or paused, unpaid and not in debt collection. Returns whether it was updated, plus the invoice number and stop-until dates read back after the change. Clearing a date lets held-back steps run on their next schedule. ' +
         REDACTION_NOTE,
       annotations: {
         readOnlyHint: false,
@@ -102,6 +88,7 @@ export function registerUpdateInvoiceStopUntilDates(
           await client.post(`${path}/update-stop-until-dates`, {
             metadata,
             escalationStopReason: args.reason,
+            userRealName: AUDIT_NAME,
           });
           // The API answers only "Success"; read back so the result shows what is stored now.
           const stored = await readBackInvoice(client, path, Invoice);

@@ -3,7 +3,13 @@ import { z } from 'zod';
 import type { InioClient } from '../inio-client.ts';
 import { noopLogger, type Logger } from '../logger.ts';
 import { REDACTION_NOTE } from '../redact.ts';
-import { CreditFields, InvoiceRef, invoicePath, pastPaidDateRule } from './invoice-ref.ts';
+import {
+  CreditFields,
+  FEE_WAIVER_WARNING,
+  InvoiceRef,
+  invoicePath,
+  pastPaidDateRule,
+} from './invoice-ref.ts';
 import {
   errorText,
   EXACTLY_ONE_REF,
@@ -54,7 +60,7 @@ const inputSchema = (now: () => number) =>
         .default(false)
         .describe('true sends the credit invoice to the end customer; default false'),
       distributionMethod: z
-        .enum(['sms', 'email', 'paper', 'edi'])
+        .enum(['email', 'paper', 'edi'])
         .optional()
         .describe('How to send it; required when distributionEnabled is true'),
     })
@@ -89,6 +95,7 @@ export function registerCreateCreditInvoice(
       title: 'Create credit invoice',
       description:
         'Credit items of an existing invoice, by UUID (id) or invoice number (number) of the invoice to credit; pass exactly one. get_invoice lists the invoice items; pass each item id as debitItemId with a negative (or 0) unitPrice and the quantity to credit, within what remains on the item. The credit is posted against the invoice. Nothing is sent to the end customer unless distributionEnabled is true (with a distributionMethod). Rejected for invoices in debt collection and for a credit invoice number already in use. This cannot be undone with these tools. Returns the credit invoice id, number, payment reference and items. ' +
+        FEE_WAIVER_WARNING +
         REDACTION_NOTE,
       annotations: {
         readOnlyHint: false,

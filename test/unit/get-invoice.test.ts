@@ -110,9 +110,9 @@ describe('get_invoice routing', () => {
 
   it('fetches by number from /invoices/by-number/<encoded number>', async () => {
     const { inio, call } = await setup(() => Promise.resolve(INVOICE));
-    await call({ number: 'INV 1/2' });
+    await call({ number: 'INV 1?2' });
     expect(inio.get).toHaveBeenCalledTimes(1);
-    expect(inio.get).toHaveBeenCalledWith('/invoices/by-number/INV%201%2F2');
+    expect(inio.get).toHaveBeenCalledWith('/invoices/by-number/INV%201%3F2');
   });
 
   it('accepts a number of exactly 100 characters', async () => {
@@ -415,10 +415,10 @@ describe('get_invoice withInherited', () => {
     const { inio, call } = await setup((path) =>
       Promise.resolve(path.endsWith('/with-inherited') ? INHERITED : INVOICE),
     );
-    const result = await call({ number: 'INV 1/2', withInherited: true });
+    const result = await call({ number: 'INV 1?2', withInherited: true });
     expect(result.isError).not.toBe(true);
     expect(inio.get.mock.calls).toEqual([
-      ['/invoices/by-number/INV%201%2F2'],
+      ['/invoices/by-number/INV%201%3F2'],
       [`/invoices/${ID}/with-inherited`],
     ]);
   });
@@ -817,6 +817,32 @@ describe('get_invoice customer-type redaction', () => {
     await call({ number: 'INV-B' });
     expect(customerCalls(inio)).toEqual(['/customers/cust-a', '/customers/cust-b']);
   });
+
+  it.each([
+    ['C', false, true],
+    ['?', false, true],
+    ['B', false, false],
+    ['C', true, false],
+  ])(
+    'histories[].messageData.to for customerType %s, revealPii %s: hidden %s',
+    async (type, revealPii, hidden) => {
+      const to = ['+46700000000', 'Main St 1, Stockholm, 111 22, SE'];
+      const histories = [{ messageData: { to } }, { messageData: { to: to[0] } }];
+      const { call } = await setup(
+        (path) =>
+          Promise.resolve(
+            path.startsWith('/customers/')
+              ? customerOf(type)
+              : { id: ID, customerId: CUSTOMER_ID, histories },
+          ),
+        revealPii,
+      );
+      const shown = hidden
+        ? histories.map(() => ({ messageData: { to: '[redacted]' } }))
+        : histories;
+      expect(JSON.parse(textOf(await call({ id: ID })))).toMatchObject({ histories: shown });
+    },
+  );
 
   it('makes no customer lookup and returns everything when revealPii is true', async () => {
     const { inio, call } = await setupWith(

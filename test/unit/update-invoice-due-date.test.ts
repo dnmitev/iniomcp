@@ -82,6 +82,7 @@ describe('update_invoice_due_date request', () => {
     expect(inio.post).toHaveBeenCalledWith(`/invoices/${ID}/update-due-date`, {
       dueDate: '2026-12-15',
       updateReason: 'Customer request',
+      userRealName: 'inio-mcp',
     });
     expect(inio.get).toHaveBeenCalledTimes(1);
     expect(inio.get).toHaveBeenCalledWith(`/invoices/${ID}`);
@@ -89,12 +90,13 @@ describe('update_invoice_due_date request', () => {
 
   it('posts to the encoded by-number path, then reads back by number', async () => {
     const { inio, call } = await setup(impl());
-    await call({ number: 'INV 1/2', dueDate: '2026-12-15', reason: 'r' });
-    expect(inio.post).toHaveBeenCalledWith('/invoices/by-number/INV%201%2F2/update-due-date', {
+    await call({ number: 'INV 1?2', dueDate: '2026-12-15', reason: 'r' });
+    expect(inio.post).toHaveBeenCalledWith('/invoices/by-number/INV%201%3F2/update-due-date', {
       dueDate: '2026-12-15',
       updateReason: 'r',
+      userRealName: 'inio-mcp',
     });
-    expect(inio.get).toHaveBeenCalledWith('/invoices/by-number/INV%201%2F2');
+    expect(inio.get).toHaveBeenCalledWith('/invoices/by-number/INV%201%3F2');
   });
 
   it('writes before it reads back', async () => {
@@ -340,7 +342,7 @@ describe('update_invoice_due_date errors', () => {
 
   it('returns the uncertain-outcome timeout text as an error and does not read back', async () => {
     const message =
-      'The Inio API did not respond within 30 s. The change may or may not have been applied; check before retrying.';
+      'The Inio API did not respond within 30 s. The change may or may not have been applied; check the current state first.';
     const { inio, call } = await setup({
       post: () => Promise.reject(new InioApiError(0, 'TIMEOUT', message)),
     });

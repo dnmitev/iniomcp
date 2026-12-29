@@ -21,6 +21,13 @@ describe('errorText', () => {
     expect(errorText(err)).toBe('NOT_FOUND: Customer not found (correlationId c-9)');
   });
 
+  it('keeps API error messages although the message key is redacted in results', () => {
+    const err = new InioApiError(400, 'BAD_REQUEST', 'Invoice is closed', undefined, [
+      { fieldName: 'amount', message: 'Too large' },
+    ]);
+    expect(errorText(err)).toBe('BAD_REQUEST: Invoice is closed Fields: amount: Too large');
+  });
+
   it('omits the correlationId suffix when the InioApiError has none', () => {
     expect(errorText(new InioApiError(0, 'NETWORK_ERROR', 'Cannot reach'))).toBe(
       'NETWORK_ERROR: Cannot reach',

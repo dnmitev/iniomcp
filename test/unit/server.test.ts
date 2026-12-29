@@ -165,7 +165,7 @@ describe('createServer', () => {
       get_customer: {
         title: 'Get customer',
         description:
-          'Fetch one customer with its service line and any active pause, by UUID (id) or customer number (number); pass exactly one. ' +
+          "Fetch one customer with its service line id and name and the pause in effect from the customer's own pauses (service-line pauses are not included), by UUID (id) or customer number (number); pass exactly one. " +
           REDACTION_NOTE,
         inputs: {
           id: 'Customer UUID',
@@ -455,16 +455,14 @@ describe('write gate', () => {
     },
   );
 
-  it.each([
-    'records a new payment',
-    'never retry without checking the invoice',
-    'fullPayment',
-    'remaining amount',
-  ])('says in the create_payment description: %s', async (fragment) => {
-    const { client } = await connect({ ...CONFIG, allowWrites: true });
-    const { tools } = await client.listTools();
-    expect(tools.find((t) => t.name === 'create_payment')?.description).toContain(fragment);
-  });
+  it.each(['records a new payment', 'never send the same payment twice', 'amount is required'])(
+    'says in the create_payment description: %s',
+    async (fragment) => {
+      const { client } = await connect({ ...CONFIG, allowWrites: true });
+      const { tools } = await client.listTools();
+      expect(tools.find((t) => t.name === 'create_payment')?.description).toContain(fragment);
+    },
+  );
 
   it.each([
     'serviceLineName',
@@ -504,10 +502,10 @@ describe('write gate', () => {
         ]),
     );
     const stopInputs = Object.fromEntries(
-      [
-        ...['invoicing1', 'invoicing2', 'invoicing3', 'invoicing4'],
-        ...['collection1', 'collection2', 'collection3', 'collection4', 'collection5'],
-      ].map((step) => [step, `Stop-until date for ${step}, YYYY-MM-DD, or null to clear`]),
+      ['invoicing1', 'invoicing2', 'invoicing3', 'invoicing4'].map((step) => [
+        step,
+        `Stop-until date for ${step}, YYYY-MM-DD, or null to clear`,
+      ]),
     );
     expect(meta).toStrictEqual({
       create_customer_pause: {
@@ -531,7 +529,7 @@ describe('write gate', () => {
         inputs: {
           customerId: 'Customer UUID',
           pauseId: 'Pause UUID',
-          startAt: 'New first day, YYYY-MM-DD (scheduled pauses only)',
+          startAt: 'New first day, YYYY-MM-DD, tomorrow or later (UTC) (scheduled pauses only)',
           endAt: 'New last day, YYYY-MM-DD, or null for an indefinite pause',
           scope: 'New scope: reminders, dcTransfers or both (scheduled pauses only)',
           reason: 'Why the pause is changed, 1-255 characters',
@@ -563,7 +561,7 @@ describe('write gate', () => {
       update_customer: {
         title: 'Update customer',
         description:
-          'Update a customer by UUID (id) or customer number (number); pass exactly one. Only the fields you give are changed: null clears an optional field, and customerAddress and shippingAddress are merged field by field. Customer type, SSN, organisation number, VAT number and workflow settings cannot be changed with this tool. Changes the customer record only; nothing is sent to the customer. Returns the updated customer. If you change the distribution email addresses or postal address, future invoices and reminders use the new ones. ' +
+          'Update a customer by UUID (id) or customer number (number); pass exactly one. Only the fields you give are changed: null clears an optional field (not customerName or languageCode), and customerAddress and shippingAddress are merged field by field. Customer type, SSN, organisation number, VAT number and workflow settings cannot be changed with this tool. Changes the customer record only; nothing is sent to the customer. Returns the updated customer. If you change the distribution email addresses or postal address, future invoices and reminders use the new ones. ' +
           REDACTION_NOTE,
         inputs: {
           id: 'Customer UUID',
@@ -574,7 +572,7 @@ describe('write gate', () => {
           distributionEmailAddress3: 'Third distribution email address, or null to clear',
           mobilePhoneNo:
             'Mobile phone number in international format, e.g. +46701234567, or null to clear',
-          languageCode: 'Language: EN, SV, BG or DE, or null to clear',
+          languageCode: 'Language: EN, SV, BG or DE',
           customerAddress:
             'Address fields to change, the rest is kept: countryCode, city, zipCode, addressLine1, addressLine2-5 (null clears addressLine2-5)',
           shippingAddress:
@@ -600,7 +598,7 @@ describe('write gate', () => {
       update_invoice_stop_until_dates: {
         title: 'Update invoice stop-until dates',
         description:
-          'Set or clear (null) the dates until which reminders (invoicing1-4) and debt-collection steps (collection1-5) are held back for an invoice, by UUID (id) or invoice number (number); pass exactly one. Needs the stop-until feature enabled for the tenant. Dates must be in the future and on or after the due date; steps that have already passed are ignored. The invoice must be open or paused, unpaid and not in debt collection. Returns whether it was updated, plus the invoice number and stop-until dates read back after the change. Clearing a date lets held-back steps run on their next schedule. ' +
+          'Set or clear (null) the dates until which reminders (invoicing1-3) and the transfer to debt collection (invoicing4) are held back for an invoice, by UUID (id) or invoice number (number); pass exactly one. Needs the stop-until feature enabled for the tenant. Dates must be in the future and on or after the due date; steps that have already passed are ignored. The invoice must be open or paused, unpaid and not in debt collection. Returns whether it was updated, plus the invoice number and stop-until dates read back after the change. Clearing a date lets held-back steps run on their next schedule. ' +
           REDACTION_NOTE,
         inputs: {
           id: 'Invoice UUID',

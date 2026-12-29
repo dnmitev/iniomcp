@@ -1,29 +1,32 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import type { InioClient } from '../inio-client.ts';
+import { InioApiError, type InioClient } from '../inio-client.ts';
 import { type TokenProvider } from '../auth.ts';
 import { noopLogger, type Logger } from '../logger.ts';
 import { REDACTION_NOTE } from '../redact.ts';
-import { InvoiceRef, invoicePath, readBackInvoice } from './invoice-ref.ts';
+import { FEE_WAIVER_WARNING, invoiceNumber, isPastDate } from './invoice-ref.ts';
 import {
+  BALANCE_NOTE,
   clientIdOf,
   errorText,
   fail,
   isUncertainOutcome,
   isUnreadableSuccess,
   IsoDate,
+  MAY_BE_RECORDED,
   ok,
   present,
 } from './result.ts';
 import { withToolLogging, type ToolLogOptions } from '../tool-logging.ts';
 
 type Deps = {
-  client: Pick<InioClient, 'get' | 'post'>;
+  client: Pick<InioClient, 'post'>;
   revealPii: boolean;
   logger?: Pick<Logger, 'info'>;
   toolLog?: ToolLogOptions;
   tokens: Pick<TokenProvider, 'getToken'>;
   maxPaymentAmount?: number;
+  now?: () => number;
 };
 
 const DECIMALS = 'must have at most 2 decimals';
@@ -35,20 +38,16 @@ const Breakdown = z
 
 const inputSchema = z
   .strictObject({
-    number: InvoiceRef.number.unwrap().describe('Business invoice number, e.g. INV-1001'),
+    // Sent in the body, so a "/" is fine here.
+    number: invoiceNumber.describe('Business invoice number, e.g. INV-1001'),
     transactionType: z
       .enum(['direct_payment', 'good_will', 'bank', 'reminder_fee_waiver'])
       .describe('Kind of payment'),
     amount: z
       .union([Amount, Breakdown])
-      .optional()
       .describe(
         'Amount paid, more than 0, at most 2 decimals; or {capital, fee} (each 0 or more) for direct_payment and good_will',
       ),
-    fullPayment: z
-      .literal(true)
-      .optional()
-      .describe('true pays the whole remaining amount; use instead of amount'),
     paidDate: IsoDate.optional().describe('Date of the payment, YYYY-MM-DD'),
     additionalInformation: z
       .string()
@@ -56,15 +55,6 @@ const inputSchema = z
       .max(100)
       .optional()
       .describe('Free-text note, 1-100 characters'),
-    confirmFeeAutoRemoval: z
-      .boolean()
-      .optional()
-      .describe(
-        'Only for a backdated paidDate: allows an in-scope escalation fee to be removed (waived) before the payment is applied. Ask the user before setting it',
-      ),
-  })
-  .refine((a) => (a.amount === undefined) !== (a.fullPayment === undefined), {
-    message: 'Provide exactly one of amount or fullPayment.',
   })
   .refine(
     (a) =>
@@ -76,68 +66,53 @@ const inputSchema = z
 
 const Answer = z.array(z.string().min(1)).length(1);
 
-const UNREADABLE =
-  'The payment was recorded, but the API answer could not be read. Do not retry; check the invoice first.';
+const UNREADABLE = `The payment was recorded, but the API answer could not be read. Do not send it again. ${BALANCE_NOTE}`;
 
-const CHECK = ' Call get_invoice and compare remainingAmount first.';
+const MAYBE_LOWER =
+  ' paidDate is in the past: if a reminder fee was added after that date, the fee may have been waived and less than the requested amount booked. Check the invoice.';
 
-const Invoice = z.object({
-  remainingAmount: z.union([z.number(), z.string()]),
-  paymentStatus: z.string(),
-});
+// The API waives the fee before its last checks, so a refused payment can still have waived it.
+const MAYBE_WAIVED =
+  ' paidDate is in the past, so a reminder fee may already have been waived although the payment was refused; check the invoice with get_invoice.';
 
-const Remaining = z.object({
-  remainingAmount: z.union([
-    z.number().finite(),
-    z
-      .string()
-      .regex(/^-?\d+(\.\d+)?$/)
-      .transform(Number),
-  ]),
-});
 const cents = (x: number): number => Math.round(x * 100);
-const NOT_RECORDED = 'Nothing was recorded.';
 
-/** Returns a rejection message when the payment would exceed the limit, else undefined. Runs before any POST. */
-async function checkCeiling(
-  client: Pick<InioClient, 'get'>,
-  path: string,
-  amount: number | { capital?: number; fee?: number } | undefined,
-  limit: number,
-): Promise<string | undefined> {
-  const env = 'INIO_MAX_PAYMENT_AMOUNT';
-  if (amount === undefined) {
-    let invoice: unknown;
-    try {
-      invoice = await client.get(path);
-    } catch (err) {
-      return `Could not read the invoice to check the payment limit (${env}): ${errorText(err)} ${NOT_RECORDED}`;
-    }
-    const parsed = Remaining.safeParse(invoice);
-    if (!parsed.success) {
-      return `The invoice remaining amount is not a number, so the payment limit (${env}) cannot be checked. ${NOT_RECORDED}`;
-    }
-    const { remainingAmount: remaining } = parsed.data;
-    return cents(remaining) > cents(limit)
-      ? `The remaining amount ${remaining} is above the payment limit ${limit} (${env}); pass an explicit amount of at most ${limit}. ${NOT_RECORDED}`
-      : undefined;
-  }
+/** Returns a rejection message when the payment would exceed the limit, else undefined. */
+function checkCeiling(amount: z.infer<typeof inputSchema>['amount'], limit: number) {
   const total = typeof amount === 'number' ? amount : (amount.capital ?? 0) + (amount.fee ?? 0);
   return cents(total) > cents(limit)
-    ? `The amount ${total} is above the payment limit ${limit} (${env}). ${NOT_RECORDED}`
+    ? `The amount ${cents(total) / 100} is above the payment limit ${limit} (INIO_MAX_PAYMENT_AMOUNT). Nothing was recorded.`
     : undefined;
+}
+
+/** What to add to a failed payment's error text, by how the API failed. */
+function hintFor(err: unknown, backdated: boolean): string {
+  if (isUncertainOutcome(err)) return MAY_BE_RECORDED;
+  const refused = err instanceof InioApiError && err.status >= 400;
+  return refused && backdated ? MAYBE_WAIVED : '';
 }
 
 export function registerCreatePayment(
   server: McpServer,
-  { client, revealPii, logger = noopLogger, toolLog, tokens, maxPaymentAmount }: Deps,
+  {
+    client,
+    revealPii,
+    logger = noopLogger,
+    toolLog,
+    tokens,
+    maxPaymentAmount,
+    now = Date.now,
+  }: Deps,
 ): void {
   server.registerTool(
     'create_payment',
     {
       title: 'Create payment',
       description:
-        'Registers a payment on an invoice, by invoice number (number). This records a new payment each time it is called, so never retry without checking the invoice with get_invoice and comparing remainingAmount. Pass exactly one of amount (more than 0, at most 2 decimals; direct_payment and good_will also accept {capital, fee}) or fullPayment true to pay the whole remaining amount. Nothing is sent to the end customer. This cannot be undone with these tools. Returns the payment id, plus the invoice remaining amount and payment status read back after the payment. ' +
+        'Registers a payment on an invoice, by invoice number (number). This records a new payment each time it is called, so never send the same payment twice: if the outcome is unclear, an unchanged balance is not proof that it failed; wait, check the invoice with get_invoice and then confirm in the Inio back office. amount is required (more than 0, at most 2 decimals; direct_payment and good_will also accept {capital, fee}). To pay an invoice in full, pass the remainingAmount that get_invoice shows. An amount above the remaining balance may be booked as an overpayment, which no tool can undo. ' +
+        FEE_WAIVER_WARNING +
+        'In that case less than the requested amount may be booked. Nothing is sent to the end customer. This cannot be undone with these tools. Returns the payment id. ' +
+        `${BALANCE_NOTE} ` +
         (maxPaymentAmount === undefined
           ? ''
           : `Payments above ${maxPaymentAmount} are rejected. `) +
@@ -153,39 +128,28 @@ export function registerCreatePayment(
     withToolLogging(
       logger,
       'create_payment',
-      async ({ number, amount, fullPayment, ...rest }) => {
-        const summary = { paid: true, invoice: number };
+      async ({ number, amount, ...rest }) => {
+        const backdated = isPastDate(rest.paidDate, now);
+        const success = (note: string, details = {}) => {
+          const text = note + (backdated ? MAYBE_LOWER : '');
+          return ok(present({ paid: true, invoice: number, ...details, note: text }, revealPii));
+        };
         try {
-          const path = invoicePath({ number });
           if (maxPaymentAmount !== undefined) {
-            const rejection = await checkCeiling(client, path, amount, maxPaymentAmount);
+            const rejection = checkCeiling(amount, maxPaymentAmount);
             if (rejection) return fail(rejection);
           }
           const clientId = clientIdOf(await tokens.getToken());
-          const body = {
-            clientId,
-            invoiceNo: number,
-            ...(amount === undefined ? {} : { amount }),
-            ...rest,
-          };
+          const body = { clientId, invoiceNo: number, amount, ...rest };
           const answer = Answer.safeParse(await client.post('/payments', [body]));
           // The payment exists once the POST resolves, so an unreadable answer is still success.
-          if (!answer.success) return ok(present({ ...summary, note: UNREADABLE }, revealPii));
+          if (!answer.success) return success(UNREADABLE);
           const { transactionType } = rest;
-          const result = {
-            ...summary,
-            transactionType,
-            amount,
-            fullPayment,
-            paymentId: answer.data[0],
-            ...(await readBackInvoice(client, path, Invoice)),
-          };
-          return ok(present(result, revealPii));
+          return success(BALANCE_NOTE, { transactionType, amount, paymentId: answer.data[0] });
         } catch (err) {
           // A 2xx the client could not parse (no result envelope) also means the payment exists.
-          if (isUnreadableSuccess(err))
-            return ok(present({ ...summary, note: UNREADABLE }, revealPii));
-          return fail(errorText(err) + (isUncertainOutcome(err) ? CHECK : ''));
+          if (isUnreadableSuccess(err)) return success(UNREADABLE);
+          return fail(errorText(err) + hintFor(err, backdated));
         }
       },
       toolLog,

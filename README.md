@@ -32,7 +32,7 @@ npx -y @dnmitev/inio-mcp@0.7.1
 | `MCP_ALLOWED_ORIGINS`     | no        |             | Comma-separated browser origins allowed besides localhost, e.g. `https://app.example.com`; matched by hostname                                                                                                                            |
 | `INIO_ALLOW_WRITES`       | no        | `false`     | `true` registers the write tools (see below); off by default                                                                                                                                                                              |
 | `INIO_WRITE_TOOLS`        | no        | all         | Comma-separated write tools to register, e.g. `create_customer_pause,cancel_customer_pause`; needs `INIO_ALLOW_WRITES=true`. Unknown names stop the server at start                                                                       |
-| `INIO_MAX_PAYMENT_AMOUNT` | no        | none        | Largest amount `create_payment` may record in one call, in the invoice currency, e.g. `500`. A full payment above it is refused; pass an explicit amount instead                                                                          |
+| `INIO_MAX_PAYMENT_AMOUNT` | no        | none        | Largest amount `create_payment` may record in one call, in the invoice currency, e.g. `500`. A `{capital, fee}` amount counts as its sum                                                                                                  |
 
 ### Quick start (Claude Desktop)
 
@@ -83,17 +83,17 @@ The examples pin version 0.7.1. Change the version on purpose when you upgrade; 
 
 ## Tools
 
-These tools are read-only. Results are compacted (empty values dropped). Redaction depends on the customer type: business customers (`B`) have only invoice links and SSNs redacted; consumers (`C`) and unknown types also have contact details, address, city, name, references, SSNs and bank details redacted. `INIO_REVEAL_PII=true` turns it off. See [Data protection](#data-protection) for the exact lists.
+These tools are read-only. Results are compacted (empty values dropped). Redaction depends on the customer type: business customers (`B`) have only invoice links and SSNs redacted; consumers (`C`) and unknown types also have contact details, address, city, name, date of birth, references, SSNs and bank details redacted. `INIO_REVEAL_PII=true` turns it off. See [Data protection](#data-protection) for the exact lists.
 
-| Tool                         | Purpose                                                                                                   |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `list_customers`             | Customer summaries, filtered by customer number, direct debit or service line, with sort and paging       |
-| `get_customer`               | One customer with its service line and active pause, by UUID or customer number                           |
-| `get_customer_pause`         | One customer pause by customer UUID and pause UUID                                                        |
-| `list_customer_pauses`       | Pauses of a customer, optionally filtered by status                                                       |
-| `list_invoices`              | Invoice summaries, filtered by invoice number, customer, status or payment status, with sort and paging   |
-| `get_invoice`                | One invoice by UUID or invoice number                                                                     |
-| `get_invoice_retry_attempts` | Direct-debit retry attempts of an invoice, with failed and successful counts and direct-debit eligibility |
+| Tool                         | Purpose                                                                                                                                             |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_customers`             | Customer summaries, filtered by customer number, direct debit or service line, with sort and paging                                                 |
+| `get_customer`               | One customer with its service line id and name and the pause from its own pauses (service-line pauses are not included), by UUID or customer number |
+| `get_customer_pause`         | One customer pause by customer UUID and pause UUID                                                                                                  |
+| `list_customer_pauses`       | Pauses of a customer, optionally filtered by status                                                                                                 |
+| `list_invoices`              | Invoice summaries, filtered by invoice number, customer, status or payment status, with sort and paging                                             |
+| `get_invoice`                | One invoice by UUID or invoice number                                                                                                               |
+| `get_invoice_retry_attempts` | Direct-debit retry attempts of an invoice, with failed and successful counts and direct-debit eligibility                                           |
 
 Options on the detail tools:
 
@@ -104,7 +104,7 @@ If the Inio API rate-limits a request (HTTP 429), the server waits for `Retry-Af
 
 ## Write tools (opt-in)
 
-Write tools are registered only when the server runs with `INIO_ALLOW_WRITES=true`. They are marked as destructive, so MCP clients can ask you to confirm each call (Claude Desktop does unless you allow the tool permanently). Every write is recorded in Inio's audit fields as `inio-mcp`. The Inio API has no roles for API clients: with writes enabled, anything these tools can do is allowed for your credentials. To narrow it, list only the tools you need in `INIO_WRITE_TOOLS` and cap payments with `INIO_MAX_PAYMENT_AMOUNT`.
+Write tools are registered only when the server runs with `INIO_ALLOW_WRITES=true`. They are marked as destructive, so MCP clients can ask you to confirm each call (Claude Desktop does unless you allow the tool permanently). Inio's audit fields show `inio-mcp` for pause, due-date and stop-until changes. Payments, stage resets and credit invoices (created or matched) are recorded under another name. Give the server its own Inio API client, so its writes are not mixed up with those of another integration. The Inio API has no roles for API clients: with writes enabled, anything these tools can do is allowed for your credentials. To narrow it, list only the tools you need in `INIO_WRITE_TOOLS` and cap payments with `INIO_MAX_PAYMENT_AMOUNT`.
 
 Do not permanently allow (auto-approve) write tools in your client. The confirmation step is where you catch a wrong amount, customer or date before it reaches Inio.
 
@@ -114,15 +114,17 @@ Do not permanently allow (auto-approve) write tools in your client. The confirma
 | `update_customer_pause`           | Changes a pause's dates or scope (active pauses: end date only)                                                                                                                                                                                                                                    | Update it again                                                          |
 | `cancel_customer_pause`           | Cancels a scheduled or active pause                                                                                                                                                                                                                                                                | **Cannot be undone**; create a new one                                   |
 | `update_invoice_due_date`         | Postpones an invoice's due date; sends the `invoiceDueDatePostponed` webhook to your systems                                                                                                                                                                                                       | **Cannot be undone** (postpone only)                                     |
-| `update_invoice_stop_until_dates` | Sets or clears the dates until which reminders and debt-collection steps are held back (needs the stop-until feature)                                                                                                                                                                              | Set it again or clear it (null); the previous date is not kept           |
-| `update_customer`                 | Changes a customer's name, distribution emails, mobile number, language or addresses (null clears a field). No SSN, org or VAT number                                                                                                                                                              | Update it again; the previous values are not kept                        |
+| `update_invoice_stop_until_dates` | Sets or clears the dates until which reminders and the transfer to debt collection are held back (needs the stop-until feature)                                                                                                                                                                    | Set it again or clear it (null); the previous date is not kept           |
+| `update_customer`                 | Changes a customer's name, distribution emails, mobile number, language or addresses (null clears a field, except name and language). No SSN, org or VAT number                                                                                                                                    | Update it again; the previous values are not kept                        |
 | `reset_invoice_stage`             | Moves an invoice back to `invoiced` (new due date) or `reminded`; may waive outstanding fees. Re-sends to the end customer only with `redistribute: true`                                                                                                                                          | **Cannot be undone**                                                     |
-| `create_credit_invoice`           | Credits items of an invoice with a new credit invoice. Sent to the end customer only with `distributionEnabled: true`                                                                                                                                                                              | **Cannot be undone**                                                     |
-| `match_credit_invoice`            | Matches an existing credit invoice against an invoice, lowering its remaining amount                                                                                                                                                                                                               | **Cannot be undone**                                                     |
-| `create_payment`                  | Records one payment against an invoice: `direct_payment`, `good_will`, `bank` or `reminder_fee_waiver`. A full payment must be asked for with `fullPayment: true`. Each call records a new payment                                                                                                 | **Cannot be undone**                                                     |
+| `create_credit_invoice`           | Credits items of an invoice with a new credit invoice. Sent to the end customer only with `distributionEnabled: true`. A `paidDate` before a reminder fee was added can waive that fee                                                                                                             | **Cannot be undone**                                                     |
+| `match_credit_invoice`            | Matches an existing credit invoice against an invoice, lowering its remaining amount. A `paidDate` before a reminder fee was added can waive that fee                                                                                                                                              | **Cannot be undone**                                                     |
+| `create_payment`                  | Records one payment against an invoice: `direct_payment`, `good_will`, `bank` or `reminder_fee_waiver`. `amount` is required. Each call records a new payment. A `paidDate` before a reminder fee was added can waive that fee                                                                     | **Cannot be undone**                                                     |
 | `create_customer`                 | Creates one customer (consumer `C` with SSN, or business `B` with orgNr and vatNo). Database only; nothing is sent to the customer. Some assistants (Claude among them) decline to send an SSN, so create consumers in the back office if yours does. A customerNo that already exists is rejected | Update it with `update_customer`; **cannot be deleted** with these tools |
 
-If a write times out, cannot reach the API or gets a server error (HTTP 5xx), the change may or may not have been applied, and the result says to check the customer or invoice before trying again. If the API accepts a write but its answer cannot be read, the tool reports success with a note to check before retrying.
+If a write times out, cannot reach the API or gets a server error (HTTP 5xx), the change may or may not have been applied, and the result says to check the current state of the customer or invoice first. If the API accepts a write but its answer cannot be read, the tool reports success with a note to check the customer or invoice; do not send it again.
+
+`create_payment` and `match_credit_invoice` do not return the new balance: Inio updates it in the background, usually within about 10 seconds, so read it later with `get_invoice`. When the outcome of one of these two is unclear, an unchanged balance is not proof that nothing was recorded. Do not send it again: wait, check the invoice, then confirm in the Inio back office.
 
 Not available: reversing a payment (the public API does not expose the payment allocation ids that reversal needs) and creating invoices (creating one sends it to the end customer at once). Use the Inio back office for these.
 
@@ -132,17 +134,17 @@ The server writes JSON log lines to stderr (stdout carries the MCP protocol). Cl
 
 ## Troubleshooting
 
-| Symptom                                                                       | Cause and fix                                                                                         |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| The server exits at start with `INIO_… is required` or `must be an https URL` | A variable is missing or wrong; the message lists every problem. `INIO_URL` must include `/v1`        |
-| A tool returns `Authentication failed (HTTP 401 …)`                           | Wrong `INIO_CLIENT_ID` or `INIO_CLIENT_SECRET`, or `INIO_AUTH_URL` points to the wrong realm          |
-| A tool returns `UNAUTHORIZED`                                                 | The API rejected the token: the realm in `INIO_AUTH_URL` does not belong to the API at `INIO_URL`     |
-| A tool returns `NETWORK_ERROR` (cannot reach the Inio API)                    | `INIO_URL` is wrong or not reachable from where the server runs                                       |
-| Hosted server answers 401                                                     | The `Authorization: Bearer <token>` header is missing or the token is wrong                           |
-| Hosted server answers 403                                                     | A browser-based client's origin is not allowed; the admin adds it to `MCP_ALLOWED_ORIGINS`            |
-| A tool returns `TIMEOUT`                                                      | The Inio API did not answer within `INIO_REQUEST_TIMEOUT_MS` (30 s by default); try again or raise it |
-| A tool returns `RATE_LIMITED`                                                 | The Inio API rate limit was hit twice in a row; wait and try again                                    |
-| Some fields show `[redacted]`                                                 | Personal data of consumers is hidden by default; see [Data protection](#data-protection)              |
+| Symptom                                                                       | Cause and fix                                                                                                                                                              |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The server exits at start with `INIO_… is required` or `must be an https URL` | A variable is missing or wrong; the message lists every problem. `INIO_URL` must include `/v1`                                                                             |
+| A tool returns `Authentication failed (HTTP 401 …)`                           | Wrong `INIO_CLIENT_ID` or `INIO_CLIENT_SECRET`, or `INIO_AUTH_URL` points to the wrong realm                                                                               |
+| A tool returns `UNAUTHORIZED`                                                 | The API rejected the token: the realm in `INIO_AUTH_URL` does not belong to the API at `INIO_URL`                                                                          |
+| A tool returns `NETWORK_ERROR` (cannot reach the Inio API)                    | `INIO_URL` is wrong or not reachable from where the server runs                                                                                                            |
+| Hosted server answers 401                                                     | The `Authorization: Bearer <token>` header is missing or the token is wrong                                                                                                |
+| Hosted server answers 403                                                     | A browser-based client's origin is not allowed; the admin adds it to `MCP_ALLOWED_ORIGINS`                                                                                 |
+| A tool returns `TIMEOUT`                                                      | The Inio API did not answer within `INIO_REQUEST_TIMEOUT_MS` (30 s by default); try again or raise it. After a write, check first (see [Write tools](#write-tools-opt-in)) |
+| A tool returns `RATE_LIMITED`                                                 | The Inio API rate limit was hit twice in a row; wait and try again                                                                                                         |
+| Some fields show `[redacted]`                                                 | Personal data of consumers is hidden by default; see [Data protection](#data-protection)                                                                                   |
 
 ## Data protection
 
@@ -164,7 +166,9 @@ What the server redacts from tool results (unless `INIO_REVEAL_PII=true`) depend
 - any field whose name contains `phone` (e.g. `mobilePhoneNo`)
 - address lines: `addressLine`, `addressLine1`, `addressLine2`, …
 - `zipCode`, `city`
-- `customerName`, `yourReference`
+- `customerName`, `firstName`, `lastName`, `yourReference`
+- `dateOfBirth`
+- in the invoice history: `to` (the delivery recipient: email address, phone number or postal address), `message` and `einvFallback`
 - `ssn`
 - `iban`, `bankAccount`, `accountNumber`
 - invoice links: `pdfURL`, `digitalInvoiceURL`

@@ -21,12 +21,18 @@
   "customerTerritory": "territory-example",
   "shippingAddress": null,
   "orgNr": "000000-0000",
+  "orgNo": "000000-0000",
+  "orgNoCountryCode": "SE",
+  "firstName": null,
+  "lastName": null,
+  "dateOfBirth": null,
   "vatNo": "SE000000000001",
   "metadata": {
     "invoicing3StopUntilDate": null,
     "note": "metadata-example"
   },
   "glnNumber": "0000000000000",
+  "glnNo": "0000000000000",
   "interestInvoice": null,
   "workflowsSettings": {
     "distributionMethods": { "setup": "email", "invoicing1": "sms" },

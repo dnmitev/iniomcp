@@ -4,7 +4,7 @@ import { InioApiError, type InioClient } from '../inio-client.ts';
 import { type TokenProvider } from '../auth.ts';
 import { noopLogger, type Logger } from '../logger.ts';
 import { REDACTION_NOTE } from '../redact.ts';
-import { CustomerRef } from './customer-ref.ts';
+import { customerNumber } from './customer-ref.ts';
 import {
   city,
   countryCode,
@@ -49,9 +49,7 @@ const id = (max: number, text: string) => z.string().min(1).max(max).describe(te
 
 const Input = z
   .strictObject({
-    customerNo: CustomerRef.number
-      .unwrap()
-      .describe('New customer number, 1-50 characters; must not exist yet'),
+    customerNo: customerNumber.describe('New customer number, 1-50 characters; must not exist yet'),
     customerName: z.string().min(2).max(100).describe('Customer name, 2-100 characters'),
     customerType: z.enum(['B', 'C']).describe('B for a business, C for a consumer'),
     languageCode: z.enum(['EN', 'SV', 'BG', 'DE']).describe('Language: EN, SV, BG or DE'),

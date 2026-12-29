@@ -62,11 +62,7 @@ const Fields = {
     .nullable()
     .optional()
     .describe('Mobile phone number in international format, e.g. +46701234567, or null to clear'),
-  languageCode: z
-    .enum(['EN', 'SV', 'BG', 'DE'])
-    .nullable()
-    .optional()
-    .describe('Language: EN, SV, BG or DE, or null to clear'),
+  languageCode: z.enum(['EN', 'SV', 'BG', 'DE']).optional().describe('Language: EN, SV, BG or DE'),
   customerAddress: Address.optional().describe(
     'Address fields to change, the rest is kept: countryCode, city, zipCode, addressLine1, addressLine2-5 (null clears addressLine2-5)',
   ),
@@ -97,7 +93,7 @@ export function registerUpdateCustomer(
     {
       title: 'Update customer',
       description:
-        'Update a customer by UUID (id) or customer number (number); pass exactly one. Only the fields you give are changed: null clears an optional field, and customerAddress and shippingAddress are merged field by field. Customer type, SSN, organisation number, VAT number and workflow settings cannot be changed with this tool. Changes the customer record only; nothing is sent to the customer. Returns the updated customer. If you change the distribution email addresses or postal address, future invoices and reminders use the new ones. ' +
+        'Update a customer by UUID (id) or customer number (number); pass exactly one. Only the fields you give are changed: null clears an optional field (not customerName or languageCode), and customerAddress and shippingAddress are merged field by field. Customer type, SSN, organisation number, VAT number and workflow settings cannot be changed with this tool. Changes the customer record only; nothing is sent to the customer. Returns the updated customer. If you change the distribution email addresses or postal address, future invoices and reminders use the new ones. ' +
         REDACTION_NOTE,
       annotations: {
         readOnlyHint: false,

@@ -63,6 +63,8 @@ describe('create_credit_invoice registration', () => {
     'unless distributionEnabled is true',
     'posted against the invoice',
     'cannot be undone with these tools',
+    'before the date a reminder fee was added can waive that fee automatically',
+    'get their agreement',
   ])('description mentions %j', async (fragment) => {
     const { client } = await setup(impl());
     const { tools } = await client.listTools();
@@ -97,7 +99,7 @@ describe('create_credit_invoice registration', () => {
         paymentReference: { type: 'string', minLength: 1, maxLength: 20 },
         distributionEnabled: { type: 'boolean', default: false },
         isReverseTaxation: { type: 'boolean', default: false },
-        distributionMethod: { enum: ['sms', 'email', 'paper', 'edi'] },
+        distributionMethod: { enum: ['email', 'paper', 'edi'] },
         items: { type: 'array', minItems: 1, maxItems: 100 },
       },
     });
@@ -157,8 +159,8 @@ describe('create_credit_invoice request', () => {
 
   it('posts to the encoded by-number path without a lookup', async () => {
     const { inio, call } = await setup(impl());
-    await call({ number: 'INV 1/2', creditInvoiceNo: 'CN-1', items: ITEMS });
-    expect(inio.post.mock.calls[0]?.[0]).toBe('/invoices/by-number/INV%201%2F2/credit-invoice');
+    await call({ number: 'INV 1?2', creditInvoiceNo: 'CN-1', items: ITEMS });
+    expect(inio.post.mock.calls[0]?.[0]).toBe('/invoices/by-number/INV%201%3F2/credit-invoice');
     expect(inio.get).not.toHaveBeenCalled();
   });
 
@@ -171,7 +173,7 @@ describe('create_credit_invoice request', () => {
     });
   });
 
-  it.each(['sms', 'email', 'paper', 'edi'])('accepts distributionMethod %s', async (m) => {
+  it.each(['email', 'paper', 'edi'])('accepts distributionMethod %s', async (m) => {
     const { call } = await setup(impl());
     const result = await call({ ...ARGS, distributionEnabled: true, distributionMethod: m });
     expect(result.isError).not.toBe(true);
@@ -482,9 +484,9 @@ describe('create_credit_invoice errors', () => {
       new InioApiError(
         0,
         'TIMEOUT',
-        'The Inio API did not respond within 30 s. The change may or may not have been applied; check before retrying.',
+        'The Inio API did not respond within 30 s. The change may or may not have been applied; check the current state first.',
       ),
-      'TIMEOUT: The Inio API did not respond within 30 s. The change may or may not have been applied; check before retrying.',
+      'TIMEOUT: The Inio API did not respond within 30 s. The change may or may not have been applied; check the current state first.',
     ],
   ])('returns %s as the error text', async (_label, error, text) => {
     const { call } = await setup({ post: () => Promise.reject(error) });

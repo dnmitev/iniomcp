@@ -126,9 +126,9 @@ describe('get_customer routing', () => {
 
   it('fetches by number from /customers/by-number/<encoded number>', async () => {
     const { inio, call } = await setup(okCustomer);
-    await call({ number: 'C 1/2' });
+    await call({ number: 'C 1?2' });
     expect(inio.get).toHaveBeenCalledTimes(1);
-    expect(inio.get).toHaveBeenCalledWith('/customers/by-number/C%201%2F2');
+    expect(inio.get).toHaveBeenCalledWith('/customers/by-number/C%201%3F2');
   });
 
   it.each([
@@ -413,7 +413,7 @@ describe('get_customer includeWorkflowSettings', () => {
   });
 
   it('redacts an email inside workflowsSettings', async () => {
-    const wf = { invoicing1: { to: 'jane@home.example' } };
+    const wf = { invoicing1: { sender: 'jane@home.example' } };
     const { call } = await setup(() =>
       Promise.resolve({
         ...PAYLOAD,
