@@ -244,6 +244,26 @@ describe('update_invoice_due_date output', () => {
     });
   });
 
+  it.each(['stage', 'status'])('returns the rest when %s is missing', async (key) => {
+    const stored = Object.fromEntries(Object.entries(INVOICE).filter(([k]) => k !== key));
+    const { call } = await setup({
+      post: () => Promise.resolve('Success'),
+      get: () => Promise.resolve(stored),
+    });
+    const parsed: unknown = JSON.parse(textOf(await call(REQUEST)));
+    expect(parsed).toMatchObject({ invoiceNo: 'INV-1001', dueDate: '2026-12-15' });
+    expect(parsed).not.toHaveProperty(key);
+    expect(parsed).not.toHaveProperty('readBack');
+  });
+
+  it('says so when the read-back has no due date to confirm the change', async () => {
+    const { call } = await setup({
+      post: () => Promise.resolve('Success'),
+      get: () => Promise.resolve({ invoiceNo: 'INV-1001', stage: 'x', status: 'open' }),
+    });
+    expect(JSON.parse(textOf(await call(REQUEST)))).toHaveProperty('readBack');
+  });
+
   it('never includes other invoice fields or PII', async () => {
     const { call } = await setup(impl());
     const text = textOf(await call(REQUEST));

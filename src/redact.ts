@@ -30,7 +30,9 @@ export const BUSINESS_SENSITIVE_KEYS: ReadonlySet<string> = new Set([
   'digitalinvoiceurl',
   'ssn',
 ]);
-const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+// Consumes every run of local-part characters, address or not, so no run is scanned twice: linear.
+// Requiring the "@" instead would retry from each character of a long run (quadratic).
+const MAYBE_EMAIL = /[\p{L}\p{M}\p{N}_.+-]+(@[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)+)?/gu;
 
 /** True for keys whose values are personal data, matched case-insensitively. */
 export function isSensitiveKey(key: string): boolean {
@@ -45,7 +47,9 @@ export function isSensitiveKey(key: string): boolean {
 
 /** Replaces email addresses in a string with "[redacted-email]". */
 export function redactText(value: string): string {
-  return value.replace(EMAIL, '[redacted-email]');
+  return value.replace(MAYBE_EMAIL, (run, domain?: string) =>
+    domain === undefined ? run : '[redacted-email]',
+  );
 }
 
 /** Deep copy of a JSON value with PII keys (any depth, case-insensitive) replaced by "[redacted]" and, for consumers, email addresses in strings by "[redacted-email]". An object's own customerType ("B" = business, any other value = consumer) overrides `type` for it and its children. */

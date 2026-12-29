@@ -124,10 +124,13 @@ export function createInioClient({
   now = Date.now,
   timeoutMs = 30_000,
 }: Options): InioClient {
-  /** Logs a failed upstream call at warn and returns the error to throw. */
-  function fail({ method, path }: Request, err: InioApiError): InioApiError {
+  /** Logs a failed upstream call at warn and returns the error to throw; `cause` says why an answer was unreadable. */
+  function fail({ method, path }: Request, err: InioApiError, cause?: string): InioApiError {
     const { status, code, correlationId } = err;
-    logger.warn({ method, path, status, code, correlationId }, 'upstream error');
+    logger.warn(
+      { method, path, status, code, correlationId, ...(cause && { cause }) },
+      'upstream error',
+    );
     return err;
   }
 
@@ -274,7 +277,11 @@ export function createInioClient({
       'UPSTREAM_ERROR',
       `Unexpected response from the Inio API (HTTP ${res.status}).${res.ok || res.status >= 500 ? uncertainOutcome(req) : ''}`,
     );
-    throw res.ok ? unexpected : fail(req, unexpected);
+    throw fail(
+      req,
+      unexpected,
+      resBody === undefined ? 'body is not JSON' : 'no result in the answer',
+    );
   }
 
   return {

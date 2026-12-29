@@ -23,7 +23,7 @@ export MCP_AUTH_TOKEN=$(openssl rand -hex 32)   # share this with your team
 MCP_TRANSPORT=http npx -y @dnmitev/inio-mcp@0.7.1   # plus the four INIO_* variables
 ```
 
-Or with Docker (the image listens on `0.0.0.0:3000` in HTTP mode and stops cleanly on `docker stop`):
+Or with Docker (the image listens on `0.0.0.0:3000` in HTTP mode):
 
 ```bash
 docker run -d --name inio-mcp -p 127.0.0.1:3000:3000 \
@@ -31,6 +31,14 @@ docker run -d --name inio-mcp -p 127.0.0.1:3000:3000 \
   -e INIO_CLIENT_ID -e INIO_CLIENT_SECRET -e INIO_AUTH_URL -e INIO_URL \
   ghcr.io/dnmitev/inio-mcp:0.7.1
 ```
+
+### Stopping and restarting
+
+On `SIGTERM` or `SIGINT` the server stops taking connections and gives running calls up to 20 seconds to finish, so a payment in progress still gets its answer. An idle server exits at once. A second signal, sent more than half a second after the first, exits immediately without waiting.
+
+- Docker waits only 10 seconds by default. Stop the container with `docker stop -t 30 inio-mcp` (`stop_grace_period: 30s` in Compose).
+- In Kubernetes the chart's `terminationGracePeriodSeconds` of 30 covers the 5-second `preStopSleepSeconds` and the wait. If you raise the sleep, raise the grace period by the same amount.
+- A call that takes longer is cut, and a call whose client has already disconnected is not waited for. Every write logs a `tool call started` line; one without a matching `tool call` line may still have been carried out, so check it in Inio before repeating it.
 
 ## Connect users
 
@@ -82,7 +90,10 @@ Set up a client for Claude in your provider. Using Keycloak as the example (othe
    - Claude always asks for `offline_access`, because it is listed in the provider's discovery document. Make sure the client may use that scope, or sign-in fails with `invalid_scope`.
    - In Keycloak, users also need the `offline_access` role, and the client must allow it: either **Full scope allowed**, or a scope mapping for the role. Otherwise the code exchange fails with "Offline tokens not allowed".
 5. **Refresh tokens:** turn on refresh-token rotation, Keycloak's **Revoke Refresh Token** with reuse `0`. Claude refreshes before the access token expires.
-6. **Network:** Claude's servers call your provider (discovery, token) and this server from `160.79.104.0/21`. Do not block that range, and use a publicly trusted TLS certificate on both.
+6. **Access:** allow only the people who should use the server.
+   - The server accepts every account that can get a token with its audience, and all signed-in users get the same tools, including the write tools if they are on. It does not check roles, groups or scopes.
+   - In Keycloak, use a dedicated realm with only these users. In a shared company directory, restrict the application to assigned users or groups. In Microsoft Entra ID that is **Enterprise applications** > your application > **Properties** > **Assignment required?** set to **Yes**, then **Users and groups**.
+7. **Network:** Claude's servers call your provider (discovery, token) and this server from `160.79.104.0/21`. Do not block that range, and use a publicly trusted TLS certificate on both.
 
 Then give users the server URL and the client ID, and point them to [the connector guide](setup/claude-web.md).
 

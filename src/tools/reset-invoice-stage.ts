@@ -10,6 +10,7 @@ import {
   EXACTLY_ONE_REF,
   exactlyOneRef,
   fail,
+  hasContent,
   IsoDate,
   ok,
   present,
@@ -50,17 +51,20 @@ const Input = z
     message: 'dueDate is not allowed when targetStage is reminded.',
   });
 
-// Unknown keys (workflowId among them) are stripped.
-const Plan = z.object({
-  targetStage: z.unknown(),
-  dueDate: z.unknown(),
-  plannedSteps: z.unknown(),
-  feeWaiveAmount: z.unknown(),
-  feePaidKept: z.unknown(),
-  willWaiveOutstandingFee: z.unknown(),
-  willRedistribute: z.unknown(),
-  willReRunSetup: z.unknown(),
-});
+// Unknown keys (workflowId among them) are stripped. The rest is only shown, so one missing key
+// must not hide the others; with none of them the answer is unreadable.
+const Plan = z
+  .object({
+    targetStage: z.unknown().optional(),
+    dueDate: z.unknown().optional(),
+    plannedSteps: z.unknown().optional(),
+    feeWaiveAmount: z.unknown().optional(),
+    feePaidKept: z.unknown().optional(),
+    willWaiveOutstandingFee: z.unknown().optional(),
+    willRedistribute: z.unknown().optional(),
+    willReRunSetup: z.unknown().optional(),
+  })
+  .refine(hasContent);
 
 export function registerResetInvoiceStage(
   server: McpServer,

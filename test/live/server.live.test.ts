@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { createTokenProvider } from '../../src/auth.ts';
 import { loadConfig } from '../../src/config.ts';
-import { createInioClient } from '../../src/inio-client.ts';
+import { createInioClient, InioApiError } from '../../src/inio-client.ts';
 import { readCustomer } from '../../src/tools/customer-ref.ts';
 import { CUSTOMER_KEYS, INVOICE_KEYS, unreviewedKeys } from '../response-keys.ts';
 
@@ -31,10 +31,13 @@ async function pickInvoiceNo(): Promise<string> {
   const token = await createTokenProvider(config).getToken();
   const res = await fetch(`${config.apiUrl}/invoices?limit=1`, {
     headers: { authorization: `Bearer ${token}` },
+  }).catch(() => {
+    // The cause names the host, and the logs may be public.
+    throw new Error('invoice list request failed');
   });
   // Status only: the body may contain invoice data.
   if (!res.ok) throw new Error(`invoice list failed with HTTP ${res.status}`);
-  const parsed = ListBody.safeParse(await res.json());
+  const parsed = ListBody.safeParse(await res.json().catch(() => undefined));
   if (!parsed.success) throw new Error('invoice list has an unexpected shape');
   const [first] = parsed.data.result;
   if (!first) throw new Error('invoice list is empty');
@@ -55,7 +58,10 @@ async function rawGet(path: string): Promise<unknown> {
     tokens,
     timeoutMs: config.requestTimeoutMs,
   });
-  return api.get(path);
+  return api.get(path).catch((err: unknown) => {
+    // Status only: the API's message can name a customer or invoice.
+    throw new Error(`API GET failed with HTTP ${err instanceof InioApiError ? err.status : '?'}`);
+  });
 }
 
 /** customerType of a customer ("B", "C", ...), or undefined; the value is not sensitive. */
@@ -291,7 +297,13 @@ describe.skipIf(process.env.INIO_LIVE !== '1')('live Inio test environment', () 
     const { isError, text } = await callTool('get_invoice_retry_attempts', { number });
     expect(isError).toBe(false);
     const body = z
-      .object({ attempts: z.array(z.unknown()), directDebitEligible: z.boolean() })
+      .object({
+        attempts: z.array(z.unknown()),
+        failedPaymentCount: z.number(),
+        // Undefined, so missing here, when the API renames the key.
+        successfulAttemptsCount: z.number(),
+        directDebitEligible: z.boolean(),
+      })
       .safeParse(JSON.parse(text ?? ''));
     expect(body.success).toBe(true);
   }, 120_000);

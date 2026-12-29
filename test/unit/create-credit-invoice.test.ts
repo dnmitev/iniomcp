@@ -425,10 +425,39 @@ describe('create_credit_invoice output', () => {
     for (const leak of ['IBAN', 'customer.example']) expect(text).not.toContain(leak);
   });
 
+  const SHOWN = {
+    created: true,
+    id: CREATED.id,
+    invoiceNo: 'CN-1',
+    paymentReference: '1234567',
+    items: [{ id: 'row-1', debitItemId: ITEM_A, unitPrice: -10.5, quantity: 2 }],
+  };
+  it.each([
+    ['id', 'id'],
+    ['invoiceNo', 'invoiceNo'],
+    ['paymentReference', 'paymentReference'],
+    ['creditInvoiceItems', 'items'],
+  ])('returns the rest of the answer when %s is missing', async (apiKey, shownKey) => {
+    const without = (o: object, key: string) =>
+      Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
+    const { call } = await setup({ post: () => Promise.resolve(without(CREATED, apiKey)) });
+    expect(JSON.parse(textOf(await call(ARGS)))).toStrictEqual(without(SHOWN, shownKey));
+  });
+
+  it('keeps the new id when the items are not a list', async () => {
+    const { call } = await setup({
+      post: () => Promise.resolve({ ...CREATED, creditInvoiceItems: 'none' }),
+    });
+    const { items: _, ...rest } = SHOWN;
+    expect(JSON.parse(textOf(await call(ARGS)))).toStrictEqual(rest);
+  });
+
   it.each([
     ['a string', 'Success'],
     ['null', null],
     ['an empty object', {}],
+    ['an object with none of the expected keys', { IBAN: 'SE00' }],
+    ['an object with only an empty item list', { creditInvoiceItems: [] }],
   ])('still reports success when the 2xx body is %s', async (_l, body) => {
     const { call } = await setup({ post: () => Promise.resolve(body) });
     const result = await call(ARGS);

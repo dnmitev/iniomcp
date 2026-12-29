@@ -2,7 +2,7 @@
   "id": "00000000-0000-4000-8000-000000000001",
   "customerId": "00000000-0000-4000-8000-000000000002",
   "bankAccountId": "00000000-0000-4000-8000-000000000003",
-  "type": "invoice",
+  "type": "debit",
   "kind": "standard",
   "invoiceNo": "INV-1001",
   "pdfURL": "https://api.example/v1/files/invoice-1001.pdf",
@@ -30,9 +30,9 @@
   "totalAmount": "100.00",
   "paymentReference": "1001",
   "description": "Consulting services, October",
-  "status": "unpaid",
-  "stage": "Invoiced",
-  "paymentStatus": "unpaid",
+  "status": "open",
+  "stage": "invoiced",
+  "paymentStatus": "notPaid",
   "metadata": {
     "creditInvoiceOriginalDescription": "Consulting services",
     "roundingAdjustment": 0,
@@ -106,15 +106,15 @@
       "partiallyPaid": false
     },
     "distributionMethods": {
-      "paid": "paid-example",
-      "setup": "setup-example",
-      "credit": "credit-example",
-      "cancelled": "cancelled-example",
-      "invoicing1": "invoicing1-example",
-      "invoicing2": "invoicing2-example",
-      "invoicing3": "invoicing3-example",
-      "invoicing4": "invoicing4-example",
-      "partiallyPaid": "partiallyPaid-example"
+      "paid": "email",
+      "setup": "email",
+      "credit": "email",
+      "cancelled": "email",
+      "invoicing1": "email",
+      "invoicing2": "email",
+      "invoicing3": "email",
+      "invoicing4": "email",
+      "partiallyPaid": "email"
     }
   },
   "currency": "SEK",
@@ -209,19 +209,17 @@
     {
       "id": "00000000-0000-4000-8000-000000000004",
       "amount": null,
-      "type": "invoice",
-      "kind": "standard",
+      "type": "setupDistributed",
       "date": "2026-10-01T00:00:00.000Z",
       "messageData": {
         "to": ["billing@customer.example"],
         "from": "noreply@sender.example",
-        "type": "invoice",
-        "kind": "standard",
+        "type": "email",
         "pdfUrl": "https://api.example/v1/files/invoice-1001.pdf",
         "dueDate": "2026-10-01T00:00:00.000Z",
         "subject": "Invoice INV-1001",
         "snapshotStatus": "snapshotStatus-example",
-        "distributionChannel": "distributionChannel-example"
+        "distributionChannel": "email"
       },
       "currency": "SEK",
       "createdAt": "2026-10-01T00:00:00.000Z",
@@ -231,14 +229,12 @@
     {
       "id": "00000000-0000-4000-8000-000000000008",
       "amount": null,
-      "type": "invoice",
-      "kind": "standard",
+      "type": "setupDistributed",
       "date": "2026-10-01T00:00:00.000Z",
       "messageData": {
         "to": "+46700000000",
         "from": "noreply@sender.example",
-        "type": "invoice",
-        "kind": "standard",
+        "type": "sms",
         "pdfUrl": "https://api.example/v1/files/invoice-1001.pdf",
         "dueDate": "2026-10-01T00:00:00.000Z",
         "subject": "Invoice INV-1001",
@@ -253,14 +249,12 @@
     {
       "id": "00000000-0000-4000-8000-000000000009",
       "amount": null,
-      "type": "invoice",
-      "kind": "standard",
+      "type": "setupDistributed",
       "date": "2026-10-01T00:00:00.000Z",
       "messageData": {
         "to": "Example Street 1, Stockholm, 111 22, SE",
         "from": "noreply@sender.example",
-        "type": "invoice",
-        "kind": "standard",
+        "type": "paper",
         "pdfUrl": "https://api.example/v1/files/invoice-1001.pdf",
         "dueDate": "2026-10-01T00:00:00.000Z",
         "subject": "Invoice INV-1001",
@@ -283,7 +277,7 @@
       "unitPrice": "100.00",
       "itemDiscountPercent": null,
       "productTag": null,
-      "itemType": "product",
+      "itemType": "Capital",
       "quantity": "100.00",
       "currency": "SEK",
       "initialAmount": null,
@@ -328,23 +322,23 @@
   ],
   "IBAN": "SE0000000000000000000000",
   "bankName": "Example Bank",
-  "bankType": "iban",
+  "bankType": "client",
   "effectivePause": {
     "reminders": {
       "paused": false,
-      "origin": "origin-example",
+      "origin": "none",
       "untilDate": null,
       "reason": null,
       "sourceRef": null
     },
     "dcTransfers": {
       "paused": false,
-      "origin": "origin-example",
+      "origin": "none",
       "untilDate": null,
       "reason": null,
       "sourceRef": null
     },
     "isPaused": false,
-    "primaryOrigin": "primaryOrigin-example"
+    "primaryOrigin": "none"
   }
 }

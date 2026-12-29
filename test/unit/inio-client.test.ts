@@ -507,7 +507,23 @@ describe('createInioClient', () => {
         status: 502,
         code: 'UPSTREAM_ERROR',
         correlationId: undefined,
+        cause: 'body is not JSON',
       });
+    });
+
+    it.each([
+      ['body is not JSON', new Response('<html>BODY-SECRET</html>', { status: 200 })],
+      ['no result in the answer', json({ data: 'BODY-SECRET' })],
+    ])('warns with the cause on an unreadable 2xx: %s', async (cause, res) => {
+      const { client, logger } = setup([res]);
+      await client.get('/invoices/abc', { query: { q: 'SECRET-Q' } }).catch(() => {});
+      expect(logger.warn.mock.calls).toEqual([
+        [
+          { method: 'GET', path: '/invoices/abc', status: 200, code: 'UPSTREAM_ERROR', cause },
+          'upstream error',
+        ],
+      ]);
+      expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('SECRET');
     });
 
     it('logs once, for the final response, when the 401 retry is also 401', async () => {

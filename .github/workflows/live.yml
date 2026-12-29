@@ -1,0 +1,53 @@
+name: live
+
+# Runs the read-only live tests on weekdays, so a change in the Inio API is noticed before a release.
+#
+# Setup (maintainer): create the environment "live-tests" without required reviewers (a scheduled run
+# cannot wait for one), allow only the main branch to deploy to it, and add these environment SECRETS:
+# INIO_CLIENT_ID, INIO_CLIENT_SECRET, INIO_AUTH_URL, INIO_URL. The URLs are secrets too, not variables:
+# the logs of this repository are public and variables are printed in clear.
+# Until the secrets exist, or when they no longer work, the run is green with a "live tests SKIPPED" warning.
+on:
+  schedule:
+    - cron: '23 8 * * 1-5' # UTC: 09:23 in winter and 10:23 in summer, Central European time
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: live
+  cancel-in-progress: false
+
+jobs:
+  # The same steps as the live job in release.yml.
+  live:
+    if: github.repository == 'dnmitev/iniomcp' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: live-tests
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: npm ci --ignore-scripts
+      - id: sign-in
+        name: Sign in (a failure skips the live tests)
+        run: node scripts/live-sign-in.mjs
+        env:
+          INIO_CLIENT_ID: ${{ secrets.INIO_CLIENT_ID }}
+          INIO_CLIENT_SECRET: ${{ secrets.INIO_CLIENT_SECRET }}
+          INIO_AUTH_URL: ${{ secrets.INIO_AUTH_URL }}
+          INIO_URL: ${{ secrets.INIO_URL }}
+      - run: npm run test:live
+        if: steps.sign-in.outputs.signed_in == 'true'
+        env:
+          INIO_LIVE: '1'
+          INIO_CLIENT_ID: ${{ secrets.INIO_CLIENT_ID }}
+          INIO_CLIENT_SECRET: ${{ secrets.INIO_CLIENT_SECRET }}
+          INIO_AUTH_URL: ${{ secrets.INIO_AUTH_URL }}
+          INIO_URL: ${{ secrets.INIO_URL }}

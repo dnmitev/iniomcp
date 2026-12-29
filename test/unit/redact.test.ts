@@ -220,6 +220,30 @@ describe('redact', () => {
       expect(redact('reply to a@b.example')).toBe('reply to [redacted-email]');
     });
 
+    it.each([
+      ['a non-ASCII domain', 'till a@företag.se idag', 'till [redacted-email] idag'],
+      ['a non-ASCII local part', 'till jörgen.ström@example.se.', 'till [redacted-email].'],
+      ['decomposed letters', 'jo\u0308rgen@example.se', '[redacted-email]'],
+      ['a non-Latin address', 'иван@пример.бг, 1', '[redacted-email], 1'],
+      ['adjacent addresses', 'a@b.example+c@d.example', '[redacted-email][redacted-email]'],
+      ['addresses joined by dots', 'a@b.example..c@d.example', '[redacted-email][redacted-email]'],
+      ['an address after a lone @', 'x@y a@b.example', 'x@y [redacted-email]'],
+    ])('replaces %s', (_label, text, expected) => {
+      expect(redact(text)).toBe(expected);
+    });
+
+    // The quadratic pattern needed several seconds here; a linear one needs milliseconds.
+    it.each([
+      ['one unbroken run', 'a'.repeat(100_000)],
+      ['a run with an unfinished domain', `a@${'b'.repeat(100_000)}`],
+      ['many @ signs', 'a@'.repeat(50_000)],
+      ['many dots', 'a.'.repeat(50_000)],
+    ])('handles 100,000 characters quickly: %s', (_label, text) => {
+      const started = performance.now();
+      expect(redact(text)).toBe(text);
+      expect(performance.now() - started).toBeLessThan(1_000);
+    });
+
     it('leaves strings without an email unchanged', () => {
       expect(redact({ note: 'at 5pm @ office', handle: '@acme' })).toEqual({
         note: 'at 5pm @ office',

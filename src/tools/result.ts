@@ -48,6 +48,9 @@ export function compact(value: unknown): unknown {
   );
 }
 
+/** False when nothing would be left of the value after compacting: none of the expected keys was in the answer. */
+export const hasContent = (value: unknown): boolean => !isEmpty(compact(value));
+
 /** JSON text for a tool result, redacted unless revealPii; the caller compacts the parts it wants compacted. */
 export function presentRaw(value: unknown, revealPii: boolean, type?: CustomerKind): string {
   return JSON.stringify(revealPii ? value : redact(value, type));

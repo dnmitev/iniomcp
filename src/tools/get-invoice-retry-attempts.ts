@@ -29,13 +29,14 @@ const Input = z
   })
   .refine(exactlyOneRef, EXACTLY_ONE_REF);
 
+// The counts are only shown, so a missing one must not hide the attempts.
 const Payload = z.object({
   data: z.array(z.unknown()),
-  failedPaymentCount: z.unknown(),
+  failedPaymentCount: z.unknown().optional(),
   successfulAttemptsCount: z.unknown().optional(),
   // Older API builds spell the key like this.
   successfullAtemptsCount: z.unknown().optional(),
-  directDebitEligible: z.unknown(),
+  directDebitEligible: z.unknown().optional(),
 });
 
 export function registerGetInvoiceRetryAttempts(
