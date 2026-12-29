@@ -285,7 +285,7 @@ export async function startFakeInioApi(): Promise<FakeInioApi> {
       if (known && suffix === 'retry-attempts') return ok(retryAttempts);
     }
     const missing = decodeURIComponent(url.split('/').pop() ?? '');
-    send(404, {
+    return send(404, {
       success: false,
       status: 404,
       code: 'NOT_FOUND',
